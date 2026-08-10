@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getTrainData } from '@/lib/data-sources';
 import { getElevationProfile, ElevationPoint } from '@/lib/opentopography';
 import { getCached, setCached, coalesceRequest, CACHE_TTL } from '@/lib/cache';
+import { applyCorsHeaders } from '@/lib/cors';
 import { ApiResponse } from '@/types/api';
 
 import { AnalyticsResponse } from '@/types/analytics';
@@ -15,21 +16,21 @@ export async function GET(
 
   const cached = await getCached<AnalyticsResponse>(cacheKey);
   if (cached) {
-    return NextResponse.json<ApiResponse<AnalyticsResponse>>({
+    return applyCorsHeaders(NextResponse.json<ApiResponse<AnalyticsResponse>>({
       success: true,
       data: cached,
       cached: true,
       timestamp: new Date().toISOString(),
-    });
+    }), request);
   }
 
   try {
     const journey = await coalesceRequest(`live:${trainId}`, () => getTrainData(trainId));
     if (!journey) {
-      return NextResponse.json<ApiResponse<never>>(
+      return applyCorsHeaders(NextResponse.json<ApiResponse<never>>(
         { success: false, error: 'Journey not found', timestamp: new Date().toISOString() },
         { status: 404 }
-      );
+      ), request);
     }
 
     const routeCoords = journey.routeGeometry || journey.stations.map((s) => [s.lng, s.lat]);
@@ -56,16 +57,16 @@ export async function GET(
 
     await setCached(cacheKey, result, CACHE_TTL.analytics);
 
-    return NextResponse.json<ApiResponse<AnalyticsResponse>>({
+    return applyCorsHeaders(NextResponse.json<ApiResponse<AnalyticsResponse>>({
       success: true,
       data: result,
       cached: false,
       timestamp: new Date().toISOString(),
-    });
+    }), request);
   } catch (err: any) {
-    return NextResponse.json<ApiResponse<never>>(
+    return applyCorsHeaders(NextResponse.json<ApiResponse<never>>(
       { success: false, error: err.message || 'Failed to compute analytics', timestamp: new Date().toISOString() },
       { status: 500 }
-    );
+    ), request);
   }
 }

@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { applyCorsHeaders } from '@/lib/cors';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const config = {
     apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
     authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
@@ -12,10 +13,10 @@ export async function GET() {
 
   // Don't return empty config
   if (!config.apiKey) {
-    return NextResponse.json({ error: 'Firebase not configured' }, { status: 404 });
+    return applyCorsHeaders(NextResponse.json({ error: 'Firebase not configured' }, { status: 404 }), request);
   }
 
-  return NextResponse.json(config, {
+  return applyCorsHeaders(NextResponse.json(config, {
     headers: { 'Cache-Control': 'public, max-age=86400, immutable' },
-  });
+  }), request);
 }

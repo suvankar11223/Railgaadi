@@ -4,6 +4,7 @@ import { join } from 'path';
 import { getTrainByNumber, indexToEntry } from '@/lib/trains-db';
 import { getStationByCode } from '@/lib/stations-db';
 import { getCached, setCached, CACHE_TTL } from '@/lib/cache';
+import { applyCorsHeaders } from '@/lib/cors';
 import { ApiResponse } from '@/types/api';
 
 export interface TrainDetail {
@@ -44,10 +45,10 @@ export async function GET(
 ) {
   const trainId = params.id;
   if (!trainId) {
-    return NextResponse.json<ApiResponse<never>>(
+    return applyCorsHeaders(NextResponse.json<ApiResponse<never>>(
       { success: false, error: 'Train ID is required', timestamp: new Date().toISOString() },
       { status: 400 }
-    );
+    ), request);
   }
 
   const cacheKey = `train:detail:${trainId}`;
@@ -55,21 +56,21 @@ export async function GET(
   // Check Redis cache
   const cached = await getCached<TrainDetail>(cacheKey);
   if (cached) {
-    return NextResponse.json<ApiResponse<TrainDetail>>({
+    return applyCorsHeaders(NextResponse.json<ApiResponse<TrainDetail>>({
       success: true,
       data: cached,
       cached: true,
       timestamp: new Date().toISOString(),
-    });
+    }), request);
   }
 
   // Get train from index
   const indexEntry = getTrainByNumber(trainId);
   if (!indexEntry) {
-    return NextResponse.json<ApiResponse<never>>(
+    return applyCorsHeaders(NextResponse.json<ApiResponse<never>>(
       { success: false, error: 'Train not found', timestamp: new Date().toISOString() },
       { status: 404 }
-    );
+    ), request);
   }
 
   // Get route geometry from routes file
@@ -97,10 +98,10 @@ export async function GET(
   // Cache for 24 hours (static data)
   await setCached(cacheKey, detail, CACHE_TTL.schedule);
 
-  return NextResponse.json<ApiResponse<TrainDetail>>({
+  return applyCorsHeaders(NextResponse.json<ApiResponse<TrainDetail>>({
     success: true,
     data: detail,
     cached: false,
     timestamp: new Date().toISOString(),
-  });
+  }), request);
 }
