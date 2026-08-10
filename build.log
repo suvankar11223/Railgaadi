@@ -1,0 +1,43 @@
+﻿  Ôû▓ Next.js 14.2.35
+  - Environments: .env.local
+
+   Creating an optimized production build ...
+ Ô£ô (pwa) Compiling for server...
+ Ô£ô (pwa) Compiling for server...
+ Ô£ô (pwa) Compiling for client (static)...
+ Ôùï (pwa) Service worker: C:\Users\sangh\Downloads\RailGaadi-main\public\sw.js
+ Ôùï (pwa)   URL: /sw.js
+ Ôùï (pwa)   Scope: /
+ Ô£ô Compiled successfully
+   Linting and checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/9) ...
+   Generating static pages (2/9) 
+   Generating static pages (4/9) 
+   Generating static pages (6/9) 
+ Ô£ô Generating static pages (9/9)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                              Size     First Load JS
+Ôöî Ôùï /                                    27.8 kB         173 kB
+Ôö£ Ôùï /_not-found                          873 B          90.9 kB
+Ôö£ ãÆ /api/analytics/[id]                  0 B                0 B
+Ôö£ Ôùï /api/firebase-config                 0 B                0 B
+Ôö£ ãÆ /api/search                          0 B                0 B
+Ôö£ ãÆ /api/terrain                         0 B                0 B
+Ôö£ ãÆ /api/train/[id]                      0 B                0 B
+Ôö£ ãÆ /api/train/[id]/detail               0 B                0 B
+Ôö£ ãÆ /api/weather                         0 B                0 B
+Ôö£ Ôùï /favorites                           2.52 kB         148 kB
+Ôö£ ãÆ /share/[id]                          1.48 kB         161 kB
+Ôöö ãÆ /train/[id]                          30.7 kB         193 kB
++ First Load JS shared by all            90.1 kB
+  Ôö£ chunks/997-6b9e85ba63bd0262.js       33.9 kB
+  Ôö£ chunks/fd9d1056-90ae6d29e1fcc05c.js  53.6 kB
+  Ôöö other shared chunks (total)          2.49 kB
+
+
+Ôùï  (Static)   prerendered as static content
+ãÆ  (Dynamic)  server-rendered on demand
+

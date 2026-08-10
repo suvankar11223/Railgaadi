@@ -1,0 +1,31 @@
+[32m✔[0m [33mConsole Ninja[0m extension is connected to [33mNext.js[0m, see [36mhttps://tinyurl.com/2vt8jxzw[0m
+  ▲ Next.js 14.2.35
+  - Local:        http://localhost:3000
+  - Environments: .env.local
+
+ ✓ Starting...
+ ○ (pwa) PWA support is disabled.
+ ✓ Ready in 7.4s
+ ○ Compiling / ...
+ ✓ Compiled / in 21s (1537 modules)
+ GET / 200 in 22791ms
+ ✓ Compiled in 1850ms (772 modules)
+ ○ Compiling /train/[id] ...
+ ✓ Compiled /train/[id] in 9.3s (1763 modules)
+ ○ Compiling /api/train/[id] ...
+ ✓ Compiled /api/train/[id] in 8.8s (919 modules)
+ GET /api/train/12156 200 in 11093ms
+ ✓ Compiled /api/weather in 299ms (922 modules)
+ GET /api/weather?lat=27.08838495166499&lng=77.97165878019311 200 in 1133ms
+ ✓ Compiled in 1788ms (1752 modules)
+ ✓ Compiled in 1218ms (1716 modules)
+ ✓ Compiled in 1120ms (1766 modules)
+ ○ Compiling /_not-found ...
+ ✓ Compiled /_not-found in 1251ms (1755 modules)
+ GET /_next/static/css/app/layout.css 404 in 1641ms
+ GET / 200 in 314ms
+ GET /_next/static/css/app/layout.css 404 in 50ms
+ GET / 200 in 104ms
+ GET /_next/static/css/app/layout.css?v=1786387800537 404 in 58ms
+ GET / 200 in 115ms
+ GET /train/12951 200 in 167ms
