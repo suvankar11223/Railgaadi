@@ -26,18 +26,18 @@ export function MobileJourneySummary({ journey }: MobileJourneySummaryProps) {
         <div className="flex items-center gap-2 rounded-xl bg-orange-500/10 border border-orange-500/20 px-3 py-2">
           <AlertCircle className="h-3.5 w-3.5 text-orange-500 flex-shrink-0" />
           <p className="text-[10px] font-medium text-orange-700 dark:text-orange-400">
-            Live tracking unavailable — showing estimated position
+            No live data. Showing timetable details only.
           </p>
         </div>
       )}
       {/* Train name & delay */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Live Journey</p>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Journey</p>
           <h2 className="font-bold text-sm text-slate-900 dark:text-white truncate">{journey.name}</h2>
           <FreshnessBadge
             freshness={journey.dataFreshness}
-            lastActualUpdate={journey.lastActualUpdate}
+            lastUpdated={journey.lastUpdated}
             className="mt-1"
           />
         </div>
@@ -49,7 +49,7 @@ export function MobileJourneySummary({ journey }: MobileJourneySummaryProps) {
               : 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20'
           )}
         >
-          {delayPositive ? `+${journey.delayMinutes} min late` : 'On time'}
+          {journey.isFallback ? 'Delay unknown' : delayPositive ? `+${journey.delayMinutes} min late` : 'On time'}
         </span>
       </div>
 
@@ -57,7 +57,7 @@ export function MobileJourneySummary({ journey }: MobileJourneySummaryProps) {
       <div>
         <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
           <span>{journey.origin.name}</span>
-          <span className="font-mono font-bold text-rail-blue">{progress.toFixed(0)}%</span>
+          <span className="font-mono font-bold text-rail-blue">{journey.isFallback ? '' : `${progress.toFixed(0)}%`}</span>
           <span>{journey.destination.name}</span>
         </div>
         <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
@@ -73,9 +73,9 @@ export function MobileJourneySummary({ journey }: MobileJourneySummaryProps) {
       {/* Live stats row */}
       <div className="flex items-center gap-3">
         {[
-          { icon: Gauge, value: `${journey.speedKmh} km/h`, label: 'Speed' },
-          { icon: Activity, value: `${journey.distanceCoveredKm} km`, label: 'Covered' },
-          { icon: Clock, value: journey.ETA, label: 'ETA' },
+          { icon: Gauge, value: journey.averageSpeedKmh ? `${journey.averageSpeedKmh} km/h` : '–', label: 'Avg speed' },
+          { icon: Activity, value: journey.isFallback ? '–' : `${journey.distanceCoveredKm} km`, label: 'Covered' },
+          { icon: Clock, value: journey.ETA, label: 'Next stop' },
         ].map(({ icon: Icon, value, label }) => (
           <div key={label} className="flex-1 flex items-center gap-1.5">
             <Icon className="h-3.5 w-3.5 text-slate-400 flex-shrink-0" />

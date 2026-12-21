@@ -1,50 +1,26 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { getTrainByNumberClient } from '@/lib/client-trains-db';
+import { useQuery } from '@tanstack/react-query';
 import { getStationCoordsClient } from '@/lib/client-stations-db';
-import type { TrainIndexEntry } from '@/lib/trains-db';
-import { LiveJourney } from '@/types/train';
+import { loadTrains } from '@/lib/client-trains-db';
+import type { LiveJourney, Station } from '@/types/train';
 
-/**
- * Get instant static data for a train from the lazily-loaded client index.
- * Used to show content immediately while live data loads.
- * Returns null until the lightweight index + coords map are fetched.
- */
-export function useStaticTrain(trainId: string): LiveJourney | null {
-  const [journey, setJourney] = useState<LiveJourney | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setJourney(null);
-
-    (async () => {
-      const train = await getTrainByNumberClient(trainId).catch(() => null);
-      if (cancelled || !train) return;
-
-      const [originCoords, destCoords] = await Promise.all([
-        getStationCoordsClient(train.fc),
-        getStationCoordsClient(train.tc),
-      ]).catch(() => [null, null]);
-
-      if (cancelled) return;
-      setJourney(buildStaticJourney(train, originCoords, destCoords));
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [trainId]);
-
-  return journey;
-}
-
-function buildStaticJourney(
-  train: TrainIndexEntry,
-  originCoords: { lat: number; lng: number } | null,
-  destCoords: { lat: number; lng: number } | null
-): LiveJourney | null {
+async function build(trainId: string): Promise<LiveJourney | null> {
+  const train = (await loadTrains()).get(trainId);
   if (!train) return null;
+  const [from, to] = await Promise.all([getStationCoordsClient(train.fc), getStationCoordsClient(train.tc)]).catch(() => [null, null]);
+
+  const stop = (code: string, name: string, at: typeof from, distanceKm: number): Station => ({
+    code,
+    name,
+    lat: at?.lat ?? 0,
+    lng: at?.lng ?? 0,
+    scheduledArrival: '--:--',
+    scheduledDeparture: '--:--',
+    delayMinutes: 0,
+    distanceKm,
+    status: 'upcoming',
+  });
 
   return {
     trainId: train.n,
@@ -52,49 +28,30 @@ function buildStaticJourney(
     name: train.nm,
     origin: { code: train.fc, name: train.f },
     destination: { code: train.tc, name: train.t },
-    currentLocation: {
-      lat: originCoords?.lat || 0,
-      lng: originCoords?.lng || 0,
-      heading: 0,
-      speedKmh: 0,
-      isMoving: false,
-    },
-    status: 'not_started',
+    currentLocation: { lat: from?.lat ?? 0, lng: from?.lng ?? 0 },
+    status: 'unknown',
     delayMinutes: 0,
-    speedKmh: 0,
+    averageSpeedKmh: null,
     distanceCoveredKm: 0,
-    remainingDistanceKm: train.d || 0,
-    totalDistanceKm: train.d || 0,
+    remainingDistanceKm: train.d,
+    totalDistanceKm: train.d,
     completionPercentage: 0,
     lastUpdated: new Date().toISOString(),
-    ETA: 'Loading live data...',
-    stations: [
-      {
-        code: train.fc,
-        name: train.f,
-        lat: originCoords?.lat || 0,
-        lng: originCoords?.lng || 0,
-        scheduledArrival: '--:--',
-        scheduledDeparture: '--:--',
-        delayMinutes: 0,
-        distanceKm: 0,
-        status: 'passed',
-      },
-      {
-        code: train.tc,
-        name: train.t,
-        lat: destCoords?.lat || 0,
-        lng: destCoords?.lng || 0,
-        scheduledArrival: '--:--',
-        scheduledDeparture: '--:--',
-        delayMinutes: 0,
-        distanceKm: train.d || 0,
-        status: 'upcoming',
-      },
-    ],
+    ETA: 'Not available',
+    stations: [stop(train.fc, train.f, from, 0), stop(train.tc, train.t, to, train.d)],
     dataFreshness: 'fallback',
     positionSource: 'fallback',
-    lastActualUpdate: new Date().toISOString(),
     isFallback: true,
   };
+}
+
+/** Train name and end stations from the local list, shown while live data loads. */
+export function useStaticTrain(trainId: string): LiveJourney | null {
+  const { data } = useQuery({
+    queryKey: ['staticTrain', trainId],
+    queryFn: () => build(trainId),
+    networkMode: 'always',
+    staleTime: Infinity,
+  });
+  return data ?? null;
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { TerrainFeature } from '@/lib/overpass';
+import { TerrainFeature } from '@/lib/terrain';
 import { cn } from '@/utils/cn';
 
 interface TerrainCardProps {

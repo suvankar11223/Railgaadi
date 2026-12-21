@@ -8,6 +8,7 @@ import { ProgressRing } from './ProgressRing';
 import { ETAChip } from './ETAChip';
 import { formatDistance, formatTimeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
+import { useI18n } from '@/lib/i18n';
 import { FreshnessBadge } from '@/components/ui/FreshnessBadge';
 
 interface JourneyCardProps {
@@ -23,6 +24,7 @@ export function JourneyCard({
   isRefreshing,
   className,
 }: JourneyCardProps) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -37,7 +39,7 @@ export function JourneyCard({
             <span className="rounded-lg bg-rail-blue/10 px-2.5 py-1 font-mono text-xs font-bold text-rail-blue">
               #{journey.number}
             </span>
-            <DelayBadge delayMinutes={journey.delayMinutes} />
+            <DelayBadge delayMinutes={journey.isFallback ? null : journey.delayMinutes} />
           </div>
           <h2 className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
             {journey.name}
@@ -45,11 +47,11 @@ export function JourneyCard({
           <div className="mt-1.5 flex items-center gap-2">
             <FreshnessBadge
               freshness={journey.dataFreshness}
-              lastActualUpdate={journey.lastActualUpdate}
+              lastUpdated={journey.lastUpdated}
             />
             {journey.isFallback && (
               <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                Using estimated position
+                Timetable details only
               </span>
             )}
           </div>
@@ -67,7 +69,7 @@ export function JourneyCard({
               onClick={onRefresh}
               disabled={isRefreshing}
               className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100/80 text-slate-600 transition-colors hover:bg-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700"
-              title="Refresh Live Status"
+              title="Refresh" aria-label="Refresh live status"
             >
               <RefreshCw
                 className={cn('h-4 w-4', isRefreshing && 'animate-spin text-rail-blue')}
@@ -86,10 +88,10 @@ export function JourneyCard({
           </div>
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Current / Last Station
+              {t('train.last_station')}
             </span>
             <p className="font-semibold text-slate-900 dark:text-white">
-              {journey.currentStation?.name || journey.previousStation?.name || 'In Transit'}
+              {journey.currentStation?.name || journey.previousStation?.name || 'Not known'}
             </p>
             {journey.currentStation?.platform && (
               <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -102,17 +104,17 @@ export function JourneyCard({
         {/* Speed & Motion */}
         <div className="flex items-center gap-3.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800/60 dark:bg-slate-900/50">
           <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-rail-blue/10 text-rail-blue">
-            <Gauge className="h-5 w-5 animate-pulse" />
+            <Gauge className="h-5 w-5" />
           </div>
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Live Speed
+              {t('train.speed')}
             </span>
             <div className="flex items-baseline gap-1">
               <span className="font-mono text-xl font-bold text-slate-900 dark:text-white">
-                {journey.speedKmh}
+                {journey.averageSpeedKmh ?? '–'}
               </span>
-              <span className="text-xs font-semibold text-slate-500">km/h</span>
+              {journey.averageSpeedKmh !== null && <span className="text-xs font-semibold text-slate-500">km/h</span>}
             </div>
           </div>
         </div>
@@ -121,23 +123,23 @@ export function JourneyCard({
         <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800/60 dark:bg-slate-900/50">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Distance Covered
+              {t('train.distance')}
             </span>
             <p className="font-mono text-base font-bold text-slate-900 dark:text-white">
-              {formatDistance(journey.distanceCoveredKm)} / {formatDistance(journey.totalDistanceKm)}
+              {journey.isFallback ? 'Not known' : formatDistance(journey.distanceCoveredKm)} / {formatDistance(journey.totalDistanceKm)}
             </p>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              {formatDistance(journey.remainingDistanceKm)} remaining
+              {!journey.isFallback && `${formatDistance(journey.remainingDistanceKm)} remaining`}
             </span>
           </div>
-          <ProgressRing progress={journey.completionPercentage} size={54} strokeWidth={5} />
+          {!journey.isFallback && <ProgressRing progress={journey.completionPercentage} size={54} strokeWidth={5} />}
         </div>
       </div>
 
       {/* Footer Meta */}
       <div className="mt-4 flex items-center justify-between text-xs text-slate-400">
-        <span>Auto-refreshes every 30 seconds</span>
-        <span>Updated {formatTimeAgo(journey.lastUpdated)}</span>
+        <span>Checks for updates every minute</span>
+        {!journey.isFallback && <span>Updated {formatTimeAgo(journey.lastUpdated)}</span>}
       </div>
     </div>
   );

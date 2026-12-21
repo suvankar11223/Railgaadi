@@ -54,7 +54,7 @@ export async function getCachedJourney(trainId: string): Promise<LiveJourney | n
 
     const journey = entry.data as LiveJourney;
     // Mark as stale if data is older than 5 minutes
-    const dataAge = Date.now() - new Date(journey.lastActualUpdate || journey.lastUpdated).getTime();
+    const dataAge = Date.now() - new Date(journey.lastUpdated).getTime();
     const isStale = dataAge > 5 * 60_000;
 
     // Clone to avoid mutating cached object

@@ -11,68 +11,49 @@ export interface Station {
   distanceKm: number;
   status: 'passed' | 'current' | 'upcoming';
   platform?: string;
-  haltMinutes?: number;
 }
 
 export interface SearchResult {
   id: string;
   number: string;
   name: string;
-  origin: {
-    code: string;
-    name: string;
-  };
-  destination: {
-    code: string;
-    name: string;
-  };
-  runsOn?: string[];
-  duration?: string;
-  departureTime?: string;
-  arrivalTime?: string;
-}
-
-export interface LiveLocation {
-  lat: number;
-  lng: number;
-  heading: number; // angle in degrees 0-360
-  speedKmh: number;
-  isMoving: boolean;
+  origin: { code: string; name: string };
+  destination: { code: string; name: string };
 }
 
 export type DataFreshness = 'live' | 'recent' | 'estimated' | 'stale' | 'fallback';
-export type PositionSource = 'gps' | 'station' | 'interpolated' | 'scheduled' | 'fallback';
+export type PositionSource = 'gps' | 'station' | 'interpolated' | 'fallback';
+export type JourneyStatus = 'running' | 'delayed' | 'on_time' | 'cancelled' | 'not_started' | 'completed' | 'unknown';
 
 export interface LiveJourney {
   trainId: string;
   number: string;
   name: string;
-  origin: {
-    code: string;
-    name: string;
-  };
-  destination: {
-    code: string;
-    name: string;
-  };
-  currentLocation: LiveLocation;
-  status: 'running' | 'delayed' | 'on_time' | 'cancelled' | 'not_started' | 'completed';
+  origin: { code: string; name: string };
+  destination: { code: string; name: string };
+  currentLocation: { lat: number; lng: number };
+  /** 'unknown' when only the timetable database is available. */
+  status: JourneyStatus;
   delayMinutes: number;
-  speedKmh: number;
+  /** Average speed from the timetable. The data source does not report current speed. */
+  averageSpeedKmh: number | null;
   distanceCoveredKm: number;
   remainingDistanceKm: number;
   totalDistanceKm: number;
   completionPercentage: number;
-  lastUpdated: string; // ISO timestamp
+  /** Next stop with its expected arrival, including the current delay. */
+  ETA: string;
   previousStation?: Station;
   currentStation?: Station;
   nextStation?: Station;
-  ETA: string;
   stations: Station[];
-  routeGeometry?: [number, number][]; // Array of [lng, lat] for MapLibre polyline
-  // Data freshness metadata
+  routeGeometry?: [number, number][]; // [lng, lat]
   dataFreshness: DataFreshness;
   positionSource: PositionSource;
-  lastActualUpdate: string; // When data was ACTUALLY fetched from API
-  isFallback: boolean;     // True if data is fabricated/generated
+  /** When the data source last updated this train (ISO). */
+  lastUpdated: string;
+  /** True when there is no live data and only origin, destination and distance are known. */
+  isFallback: boolean;
+  /** Why live data is missing, when it is. */
+  fallbackReason?: 'quota' | 'unavailable';
 }

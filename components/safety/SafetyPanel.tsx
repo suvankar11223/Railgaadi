@@ -1,148 +1,115 @@
 'use client';
 
-import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { Shield, Share2, Check, ExternalLink } from 'lucide-react';
-import { LiveJourney } from '@/types/train';
-import { SOSButton } from './SOSButton';
-import { EmergencyContacts } from './EmergencyContacts';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, Check, Copy, MessageSquare, Phone, Share2, Shield } from 'lucide-react';
+import { loadContacts, saveContacts, smsLink, sosMessage, type EmergencyContact } from '@/lib/emergency';
+import { useI18n } from '@/lib/i18n';
+import type { LiveJourney } from '@/types/train';
 import { cn } from '@/utils/cn';
+import { shareLink } from '@/utils/share';
+import { EmergencyContacts } from './EmergencyContacts';
 
-interface SafetyPanelProps {
-  journey: LiveJourney;
-  className?: string;
-}
+const quiet =
+  'inline-flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700';
+const urgent = 'flex min-h-12 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white hover:bg-red-700';
 
-export function SafetyPanel({ journey, className }: SafetyPanelProps) {
-  const [sosTriggered, setSosTriggered] = useState(false);
-  const [sosCooldown, setSosCooldown] = useState(false);
-  const [sosCountdown, setSosCountdown] = useState(0);
-  const [shareCopied, setShareCopied] = useState(false);
-  const sosTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const cooldownTimerRef = useRef<NodeJS.Timeout | null>(null);
+/**
+ * A website cannot send a text or place a call by itself, so SOS opens large buttons
+ * that start each one on the phone. The wording must never suggest help was already contacted.
+ */
+export function SafetyPanel({ journey, className }: { journey: LiveJourney; className?: string }) {
+  const { t } = useI18n();
+  const [contacts, setContacts] = useState<EmergencyContact[]>([]);
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState<{ lat: number; lng: number }>();
+  const [copied, setCopied] = useState<'message' | 'link' | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (sosTimerRef.current) clearInterval(sosTimerRef.current);
-      if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
-    };
-  }, []);
+  // Saved contacts exist only in the browser, so they load after the first render.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => setContacts(loadContacts()), []);
 
-  const buildSOSMessage = useCallback((coords?: { lat: number; lng: number }) => {
-    const station = journey.currentStation?.name || journey.previousStation?.name || 'In Transit';
-    const time = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
-    let msg = `SOS! Train ${journey.number} ${journey.name} at ${station} (${journey.delayMinutes} min late). Time: ${time}`;
-    if (coords) msg += `. Location: ${coords.lat},${coords.lng}`;
-    return msg;
-  }, [journey]);
-
-  const sendSOS = useCallback((coords?: { lat: number; lng: number }) => {
-    const msg = buildSOSMessage(coords);
-    const contacts = JSON.parse(localStorage.getItem('railgaadi-emergency-contacts') || '[]') as { phone: string }[];
-
-    if (contacts.length > 0) {
-      window.open(`sms:${contacts[0].phone}?body=${encodeURIComponent(msg)}`, '_blank');
-    } else {
-      navigator.clipboard.writeText(msg).catch(() => {});
-    }
-
-    setSosTriggered(true);
-    setSosCooldown(true);
-    cooldownTimerRef.current = setTimeout(() => { setSosCooldown(false); setSosTriggered(false); }, 60_000);
-  }, [buildSOSMessage]);
-
-  const handleSOS = useCallback(() => {
-    if (sosCooldown || sosCountdown > 0) return;
-
-    setSosCooldown(true);
-    setSosCountdown(5);
-    sosTimerRef.current = setInterval(() => {
-      setSosCountdown(prev => {
-        if (prev <= 1) {
-          clearInterval(sosTimerRef.current!);
-          sosTimerRef.current = null;
-          if (navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-              (pos) => sendSOS({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-              () => sendSOS(),
-              { timeout: 8000 }
-            );
-          } else {
-            sendSOS();
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  }, [sosCooldown, sosCountdown, sendSOS]);
-
-  const cancelSOS = useCallback(() => {
-    if (sosTimerRef.current) {
-      clearInterval(sosTimerRef.current);
-      sosTimerRef.current = null;
-    }
-    setSosCountdown(0);
-    setSosCooldown(false);
-  }, []);
-
-  const handleShare = () => {
-    const url = `${window.location.origin}/share/${journey.number}`;
-    if (navigator.share) {
-      navigator.share({ title: `Track ${journey.name}`, url }).catch(() => {});
-    } else {
-      navigator.clipboard.writeText(url).catch(() => {});
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2000);
-    }
+  const openSos = () => {
+    setOpen(true);
+    navigator.geolocation?.getCurrentPosition(
+      ({ coords: c }) => setCoords({ lat: c.latitude, lng: c.longitude }),
+      () => undefined,
+      { timeout: 10_000, enableHighAccuracy: true },
+    );
   };
 
+  const flash = (what: 'message' | 'link') => {
+    setCopied(what);
+    setTimeout(() => setCopied(null), 2000);
+  };
+  const message = sosMessage(journey, coords);
+
   return (
-    <div className={cn('glass-panel rounded-2xl p-4 border border-slate-100 dark:border-slate-800 space-y-4', className)}>
-      <div className="flex items-center gap-2">
-        <Shield className="h-4 w-4 text-rail-blue" />
-        <h4 className="text-sm font-bold text-slate-900 dark:text-white">Safety</h4>
-      </div>
+    <section className={cn('glass-panel rounded-2xl p-4 border border-slate-100 dark:border-slate-800 space-y-4', className)}>
+      <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+        <Shield className="h-4 w-4 text-rail-blue" /> {t('safety.title')}
+      </h3>
 
-      {/* SOS Undo Overlay */}
-      {sosCountdown > 0 && (
-        <div className="rounded-xl bg-red-500/10 border border-red-500/30 p-3 flex items-center justify-between" role="alert" aria-live="assertive">
-          <div>
-            <p className="text-xs font-bold text-red-700 dark:text-red-400">Sending SOS in {sosCountdown}s...</p>
-            <p className="text-[10px] text-red-500">Emergency contacts will be notified</p>
-          </div>
-          <button onClick={cancelSOS} className="rounded-lg bg-red-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-600">
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {/* SOS + Share row */}
-      <div className="flex items-center gap-2">
-        <SOSButton onActivate={handleSOS} />
+      <div className="flex flex-wrap items-center gap-2">
         <button
-          onClick={handleShare}
-          className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 transition-colors dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+          onClick={() => (open ? setOpen(false) : openSos())}
+          aria-expanded={open}
+          className="inline-flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs font-bold text-red-700 hover:bg-red-500/20 dark:text-red-300"
         >
-          {shareCopied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-          <span className="hidden sm:inline">{shareCopied ? 'Link Copied!' : 'Share Journey'}</span>
+          <AlertTriangle className="h-4 w-4" /> {t('safety.sos')}
         </button>
-        <a
-          href="tel:139"
-          className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 transition-colors dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Call 139</span>
+        <a href="tel:139" className={quiet}>
+          <Phone className="h-4 w-4" /> {t('safety.call139')}
         </a>
+        <button
+          className={quiet}
+          onClick={async () => {
+            if (await shareLink(`${window.location.origin}/share/${journey.number}`, `Track ${journey.name}`)) flash('link');
+          }}
+        >
+          {copied === 'link' ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+          {copied === 'link' ? 'Link copied' : t('safety.share')}
+        </button>
       </div>
 
-      {sosTriggered && (
-        <div className="rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2 text-[11px] text-red-700 dark:text-red-400" role="alert">
-          SOS triggered — emergency message sent. Stay safe.
+      {open && (
+        <div className="space-y-3 rounded-xl border border-red-500/30 bg-red-500/5 p-3">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+            No one has been contacted yet. Tap a button below.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <a href="tel:112" className={urgent}><Phone className="h-4 w-4" /> Call 112 (emergency)</a>
+            <a href="tel:139" className={urgent}><Phone className="h-4 w-4" /> Call 139 (railway helpline)</a>
+            {contacts.map((c) => (
+              <a key={c.id} href={smsLink(c.phone, message)} className={urgent}>
+                <MessageSquare className="h-4 w-4" /> Text {c.name}
+              </a>
+            ))}
+          </div>
+          {contacts.length === 0 && (
+            <p className="text-xs text-slate-600 dark:text-slate-300">Add contacts below to text them from here.</p>
+          )}
+          <div className="rounded-lg bg-white/70 p-3 text-xs text-slate-700 dark:bg-slate-900/60 dark:text-slate-200">
+            <p>{message}</p>
+            <p className="mt-1 text-slate-500 dark:text-slate-400">
+              {coords ? 'Your location is included.' : 'Your location is added if you allow it.'}
+            </p>
+            <button
+              className="mt-2 inline-flex items-center gap-1.5 font-semibold text-rail-blue"
+              onClick={() => navigator.clipboard?.writeText(message).then(() => flash('message'), () => undefined)}
+            >
+              <Copy className="h-3.5 w-3.5" /> {copied === 'message' ? 'Copied' : 'Copy message'}
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Emergency Contacts */}
-      <EmergencyContacts />
-    </div>
+      <EmergencyContacts
+        contacts={contacts}
+        onChange={(next) => {
+          setContacts(next);
+          saveContacts(next);
+        }}
+      />
+    </section>
   );
 }

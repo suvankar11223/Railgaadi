@@ -1,72 +1,24 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getTerrainFeatures, TerrainFeature } from '@/lib/overpass';
-import { getTrainData } from '@/lib/data-sources';
-import { getCached, setCached, coalesceRequest, CACHE_TTL } from '@/lib/cache';
-import { applyCorsHeaders } from '@/lib/cors';
-import { ApiResponse } from '@/types/api';
+import { fail, isRateLimited, ok } from '@/lib/api';
+import { CACHE_TTL, coalesceRequest, getCached, setCached } from '@/lib/cache';
+import { getRouteLine, isTrainNumber } from '@/lib/journey';
+import { getTerrainFeatures, type TerrainFeature } from '@/lib/terrain';
 
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const trainId = searchParams.get('trainId');
+export const maxDuration = 30;
 
-  if (!trainId) {
-    return applyCorsHeaders(NextResponse.json<ApiResponse<never>>(
-      { success: false, error: 'trainId is required', timestamp: new Date().toISOString() },
-      { status: 400 }
-    ), request);
-  }
+export async function GET(request: Request) {
+  const id = new URL(request.url).searchParams.get('trainId') ?? '';
+  if (!isTrainNumber(id)) return fail(request, 400, 'Train numbers have 4 or 5 digits');
+  if (isRateLimited(request)) return fail(request, 429, 'Too many requests. Try again in a minute.');
 
-  const cacheKey = `terrain:${trainId}`;
-  const cached = await getCached<TerrainFeature[]>(cacheKey);
-  if (cached) {
-    return applyCorsHeaders(NextResponse.json<ApiResponse<TerrainFeature[]>>({
-      success: true,
-      data: cached,
-      cached: true,
-      timestamp: new Date().toISOString(),
-    }), request);
-  }
-
+  const key = `terrain:v2:${id}`;
+  const cached = await getCached<TerrainFeature[]>(key);
+  if (cached) return ok(request, cached, true);
   try {
-    const journey = await coalesceRequest(`live:${trainId}`, () => getTrainData(trainId));
-    if (!journey) {
-      return applyCorsHeaders(NextResponse.json<ApiResponse<TerrainFeature[]>>({
-        success: true,
-        data: [],
-        cached: false,
-        timestamp: new Date().toISOString(),
-      }), request);
-    }
-
-    const routeCoords =
-      journey.routeGeometry ||
-      journey.stations.filter((s) => s.lat && s.lng).map((s) => [s.lng, s.lat] as [number, number]);
-
-    const features = await getTerrainFeatures(routeCoords);
-
-    const origin = journey.stations[0];
-    if (origin?.lat && origin?.lng) {
-      features.forEach((f) => {
-        const dlat = f.lat - origin.lat;
-        const dlng = f.lng - origin.lng;
-        f.distanceKm = Math.round(Math.sqrt(dlat * dlat + dlng * dlng) * 111);
-      });
-    }
-
-    features.sort((a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0));
-
-    await setCached(cacheKey, features, CACHE_TTL.terrain);
-
-    return applyCorsHeaders(NextResponse.json<ApiResponse<TerrainFeature[]>>({
-      success: true,
-      data: features,
-      cached: false,
-      timestamp: new Date().toISOString(),
-    }), request);
-  } catch (err: any) {
-    return applyCorsHeaders(NextResponse.json<ApiResponse<never>>(
-      { success: false, error: err.message || 'Terrain fetch failed', timestamp: new Date().toISOString() },
-      { status: 500 }
-    ), request);
+    const features = await coalesceRequest(key, async () => getTerrainFeatures(await getRouteLine(id)));
+    await setCached(key, features, CACHE_TTL.terrain);
+    return ok(request, features);
+  } catch (err) {
+    console.warn('[api/terrain]', err instanceof Error ? err.message : err);
+    return fail(request, 503, 'Places along the route are unavailable right now');
   }
 }

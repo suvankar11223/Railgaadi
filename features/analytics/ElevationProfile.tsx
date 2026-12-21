@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Mountain, TrendingUp } from 'lucide-react';
-import { ElevationPoint } from '@/lib/opentopography';
+import { ElevationPoint } from '@/lib/elevation';
 
 interface ElevationProfileProps {
   data: ElevationPoint[];
@@ -10,10 +10,10 @@ interface ElevationProfileProps {
 }
 
 export function ElevationProfile({ data, highestElevationM }: ElevationProfileProps) {
-  if (!data || data.length === 0) return null;
+  if (!data || data.length < 2) return null;
 
-  const maxElev = Math.max(...data.map((d) => d.elevationM), 100);
-  const minElev = Math.min(...data.map((d) => d.elevationM), 0);
+  const maxElev = Math.max(...data.map((d) => d.elevationM));
+  const minElev = Math.min(...data.map((d) => d.elevationM));
   const range = maxElev - minElev || 1;
 
   // Build SVG path string
@@ -34,7 +34,7 @@ export function ElevationProfile({ data, highestElevationM }: ElevationProfilePr
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 font-bold text-lg text-slate-900 dark:text-white">
           <Mountain className="h-5 w-5 text-emerald-500" />
-          <span>OpenTopography Elevation Profile</span>
+          <span>Elevation Profile</span>
         </div>
         <div className="flex items-center gap-1.5 rounded-xl bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
           <TrendingUp className="h-3.5 w-3.5" />
@@ -75,6 +75,11 @@ export function ElevationProfile({ data, highestElevationM }: ElevationProfilePr
         <span>0 km (Origin)</span>
         <span>{data[data.length - 1]?.distanceKm} km (Destination)</span>
       </div>
+      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+        Ground height along the route, from{' '}
+        <a className="underline" href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+        {' '}(Copernicus DEM). Tunnels and bridges are not included.
+      </p>
     </div>
   );
 }

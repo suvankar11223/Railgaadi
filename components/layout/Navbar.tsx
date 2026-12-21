@@ -2,19 +2,21 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Train, Search, Heart, Map } from 'lucide-react';
+import { Train, Search, Heart } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/utils/cn';
 import { useFavoritesStore } from '@/store/favorites';
+import { useI18n } from '@/lib/i18n';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 
 export function Navbar() {
   const pathname = usePathname();
   const { favorites } = useFavoritesStore();
+  const { t } = useI18n();
 
   const links = [
-    { href: '/', label: 'Search', icon: Search, exact: true },
-    { href: '/favorites', label: 'Favorites', icon: Heart, exact: false },
+    { href: '/', label: t('nav.search'), icon: Search, exact: true },
+    { href: '/favorites', label: t('nav.favorites'), icon: Heart, exact: false },
   ];
 
   return (
@@ -29,9 +31,6 @@ export function Navbar() {
             <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
               Rail<span className="text-rail-blue">Gaadi</span>
             </span>
-            <span className="hidden sm:inline-block ml-2 rounded-full bg-rail-blue/10 px-2 py-0.5 font-mono text-[10px] font-bold text-rail-blue">
-              LIVE
-            </span>
           </div>
         </Link>
 
@@ -45,6 +44,8 @@ export function Navbar() {
               <Link
                 key={href}
                 href={href}
+                aria-label={label}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
                   'relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all',
                   isActive

@@ -6,7 +6,7 @@ import { formatTimeAgo } from '@/utils/format';
 
 interface FreshnessBadgeProps {
   freshness: DataFreshness;
-  lastActualUpdate: string;
+  lastUpdated: string;
   className?: string;
 }
 
@@ -23,7 +23,7 @@ const FRESHNESS_CONFIG: Record<DataFreshness, {
     icon: Radio,
   },
   recent: {
-    label: 'Recent',
+    label: 'Updated',
     dotColor: 'bg-amber-500',
     textColor: 'text-amber-700 dark:text-amber-400',
     icon: Clock,
@@ -41,14 +41,14 @@ const FRESHNESS_CONFIG: Record<DataFreshness, {
     icon: AlertTriangle,
   },
   fallback: {
-    label: 'Schedule-based',
+    label: 'No live data',
     dotColor: 'bg-slate-400',
     textColor: 'text-slate-600 dark:text-slate-400',
     icon: WifiOff,
   },
 };
 
-export function FreshnessBadge({ freshness, lastActualUpdate, className }: FreshnessBadgeProps) {
+export function FreshnessBadge({ freshness, lastUpdated, className }: FreshnessBadgeProps) {
   const config = FRESHNESS_CONFIG[freshness] || FRESHNESS_CONFIG.stale;
   const Icon = config.icon;
 
@@ -65,7 +65,7 @@ export function FreshnessBadge({ freshness, lastActualUpdate, className }: Fresh
       {config.label}
       {freshness !== 'fallback' && (
         <span className="text-slate-400 dark:text-slate-500">
-          {formatTimeAgo(lastActualUpdate)}
+          {formatTimeAgo(lastUpdated)}
         </span>
       )}
     </span>

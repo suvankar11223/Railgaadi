@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { Mountain, Loader2, MapPin } from 'lucide-react';
-import { TerrainFeature } from '@/lib/overpass';
+import { TerrainFeature } from '@/lib/terrain';
 import { TerrainCard } from './TerrainCard';
 
 interface TerrainPanelProps {
@@ -40,8 +40,8 @@ export function TerrainPanel({ trainId }: TerrainPanelProps) {
     <div className="space-y-4">
       <div className="flex items-center gap-2 font-bold text-lg text-slate-900 dark:text-white">
         <Mountain className="h-5 w-5 text-emerald-500" />
-        <span>Terrain & Points of Interest</span>
-        <span className="ml-auto text-xs font-normal text-slate-400">via Overpass API</span>
+        <span>Terrain & Places Along the Route</span>
+        <span className="ml-auto text-xs font-normal text-slate-400">from OpenStreetMap</span>
       </div>
 
       {loading && (

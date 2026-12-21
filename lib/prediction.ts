@@ -1,132 +1,55 @@
 import { LiveJourney } from '@/types/train';
-import { WeatherData } from '@/lib/openweather';
+import { WeatherData } from '@/lib/weather';
 
+/**
+ * A rough estimate from hand-written rules. It is not a trained model and has not
+ * been checked against past delays, so the UI must say so.
+ */
 export interface Prediction {
   predictedDelayMinutes: number;
-  confidence: 'high' | 'medium' | 'low';
   factors: string[];
 }
 
-function isFogSeason(): boolean {
-  const month = new Date().getMonth();
-  return month >= 10 || month <= 1;
+const HEAVY_RAIN = ['Thunderstorm'];
+const FOG = ['Fog', 'Mist', 'Haze'];
+
+/** Month (0-11) and hour in India, whatever time zone the viewer is in. */
+function indiaNow(now: Date) {
+  const ist = new Date(now.getTime() + 5.5 * 3600_000);
+  return { month: ist.getUTCMonth(), hour: ist.getUTCHours() };
 }
 
-function isMonsoonSeason(): boolean {
-  const month = new Date().getMonth();
-  return month >= 5 && month <= 8;
+function weatherRule(weather: WeatherData, month: number, isNorth: boolean): { factor: number; reason: string } | null {
+  if (isNorth && (month >= 10 || month <= 1) && FOG.includes(weather.condition)) return { factor: 1.25, reason: 'Winter fog: +25%' };
+  if (HEAVY_RAIN.includes(weather.condition)) return { factor: 1.2, reason: 'Thunderstorm: +20%' };
+  if (weather.isRaining) return { factor: 1.1, reason: 'Rain: +10%' };
+  if (weather.windSpeedKmh > 50) return { factor: 1.05, reason: 'Strong wind: +5%' };
+  return null;
 }
 
-function isRushHour(): boolean {
-  const hour = new Date().getHours();
-  return (hour >= 6 && hour <= 10) || (hour >= 16 && hour <= 21);
-}
+/** Estimated delay at the destination, or null when there is no live delay to start from. */
+export function predictDelay(journey: LiveJourney, weather: WeatherData | null, now = new Date()): Prediction | null {
+  if (journey.isFallback || !['running', 'delayed', 'on_time'].includes(journey.status)) return null;
 
-function getWeatherImpact(weather: WeatherData | null, isInNorth: boolean): { impact: number; reason: string } {
-  if (!weather) return { impact: 1, reason: '' };
-
-  // Fog (only in North India during winter)
-  if (isInNorth && isFogSeason() && (weather.condition === 'Fog' || weather.condition === 'Mist' || weather.humidity > 85)) {
-    return { impact: 1.25, reason: 'Fog conditions adding ~25% to delays' };
-  }
-
-  // Heavy rain / thunderstorm
-  if (weather.condition === 'Thunderstorm' || (weather.rainChancePercent || 0) > 70) {
-    return { impact: 1.2, reason: 'Heavy rain/thunderstorm adding ~20% to delays' };
-  }
-
-  // Light rain
-  if (weather.condition === 'Rain' || (weather.rainChancePercent || 0) > 40) {
-    return { impact: 1.1, reason: 'Rain adding ~10% to delays' };
-  }
-
-  // Extreme heat
-  if (weather.tempC > 42) {
-    return { impact: 1.1, reason: 'Extreme heat adding ~10% to delays' };
-  }
-
-  // Strong wind
-  if (weather.windSpeedKmh > 50) {
-    return { impact: 1.05, reason: 'Strong winds adding ~5% to delays' };
-  }
-
-  return { impact: 1, reason: '' };
-}
-
-export function predictDelay(journey: LiveJourney, weather: WeatherData | null): Prediction {
+  const { month, hour } = indiaNow(now);
   const factors: string[] = [];
-  let baseDelay = journey.delayMinutes;
-  let confidence: Prediction['confidence'] = 'high';
+  let delay = journey.delayMinutes;
 
-  // Guard: only predict for active journeys
-  if (journey.status === 'completed' || journey.status === 'cancelled') {
-    return { predictedDelayMinutes: journey.delayMinutes, confidence: 'high', factors: ['Journey ended'] };
+  if (delay > 10) {
+    const recovery = Math.min(delay * 0.2, 5);
+    delay -= recovery;
+    factors.push(`Usual time made up: -${Math.round(recovery)} min`);
   }
-
-  // Degrade confidence for stale/fallback data
-  if (journey.isFallback || journey.dataFreshness === 'stale' || journey.dataFreshness === 'fallback') {
-    confidence = 'low';
-    factors.push('Based on low-quality data');
+  const rule = weather && weatherRule(weather, month, journey.stations.some((s) => s.lat > 24));
+  if (rule) {
+    delay *= rule.factor;
+    factors.push(rule.reason);
   }
-
-  // If train is on time, predict small buffer
-  if (baseDelay === 0) {
-    baseDelay = 2;
+  if (((hour >= 6 && hour <= 10) || (hour >= 16 && hour <= 21)) && journey.completionPercentage < 50) {
+    delay += 2;
+    factors.push('Peak hours: +2 min');
   }
+  if (factors.length === 0) factors.push('Same as the current delay');
 
-  // Rule 1: Limited recovery
-  if (baseDelay > 10) {
-    const recovery = Math.min(baseDelay * 0.2, 5);
-    baseDelay -= recovery;
-    factors.push(`Limited recovery expected (~${Math.round(recovery)}m)`);
-  }
-
-  // Rule 2: Weather impact (single multiplier, no double-counting)
-  const isInNorth = journey.stations?.some(s => s.lat > 24) ?? false;
-  const weatherImpact = getWeatherImpact(weather, isInNorth);
-  if (weatherImpact.impact > 1) {
-    baseDelay = Math.round(baseDelay * weatherImpact.impact);
-    factors.push(weatherImpact.reason);
-    if (confidence === 'high') confidence = 'medium';
-  }
-
-  // Rule 3: Monsoon season (only if weather didn't already cover rain)
-  if (isMonsoonSeason() && weatherImpact.impact <= 1) {
-    baseDelay = Math.round(baseDelay * 1.05);
-    factors.push('Monsoon season — possible disruptions');
-  }
-
-  // Rule 4: Rush hour (additive, not multiplicative)
-  if (isRushHour() && journey.completionPercentage < 50) {
-    baseDelay += 2;
-    factors.push('Peak hour congestion');
-  }
-
-  // Rule 5: Long remaining distance
-  if (journey.remainingDistanceKm > 500) {
-    baseDelay = Math.round(baseDelay * 1.05);
-    factors.push('Long remaining distance');
-    if (confidence === 'high') confidence = 'medium';
-  }
-
-  // Degrade confidence based on cumulative risk
-  if (factors.length >= 3 && confidence !== 'low') {
-    confidence = 'medium';
-  }
-  if (baseDelay > 60 && confidence !== 'low') {
-    confidence = 'low';
-  }
-
-  // Cap
-  baseDelay = Math.max(0, Math.min(baseDelay, 300));
-
-  if (factors.length === 0) {
-    factors.push('Based on current delay and schedule');
-  }
-
-  return {
-    predictedDelayMinutes: Math.round(baseDelay),
-    confidence,
-    factors,
-  };
+  return { predictedDelayMinutes: Math.max(0, Math.round(delay)), factors };
 }

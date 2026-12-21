@@ -3,19 +3,20 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Search, Heart, Train } from 'lucide-react';
+import { Search, Heart } from 'lucide-react';
 import { cn } from '@/utils/cn';
+import { useI18n } from '@/lib/i18n';
 import { useFavoritesStore } from '@/store/favorites';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Home', icon: Home },
-  { href: '/?search=1', label: 'Search', icon: Search },
-  { href: '/favorites', label: 'Favorites', icon: Heart },
+  { href: '/', label: 'nav.search', icon: Search },
+  { href: '/favorites', label: 'nav.favorites', icon: Heart },
 ];
 
 export function BottomNav() {
   const pathname = usePathname();
   const { favorites } = useFavoritesStore();
+  const { t } = useI18n();
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 md:hidden">
@@ -23,13 +24,13 @@ export function BottomNav() {
         <div className="flex items-center justify-around px-2 py-2">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const isActive =
-              href === '/' ? pathname === '/' : pathname.startsWith(href.split('?')[0]);
+              href === '/' ? pathname === '/' : pathname.startsWith(href);
             const isFavoritesTab = href === '/favorites';
 
             return (
               <Link
                 key={href}
-                href={href.split('?')[0]}
+                href={href}
                 className={cn(
                   'relative flex flex-col items-center gap-0.5 rounded-xl px-4 py-2 transition-all duration-200',
                   isActive
@@ -45,7 +46,7 @@ export function BottomNav() {
                     </span>
                   )}
                 </div>
-                <span className="text-[10px] font-semibold">{label}</span>
+                <span className="text-[10px] font-semibold">{t(label)}</span>
                 {isActive && (
                   <span className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-rail-blue" />
                 )}

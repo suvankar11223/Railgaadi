@@ -72,6 +72,7 @@
   }
   body {
     @apply bg-background text-foreground antialiased selection:bg-rail-blue/20 selection:text-rail-blue;
+    font-family: 'Inter Variable', system-ui, sans-serif;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }

@@ -1,7 +1,7 @@
 {
-  "name": "RailGaadi – Live Train Tracker",
+  "name": "RailGaadi",
   "short_name": "RailGaadi",
-  "description": "Real-time Indian Railways tracking with interactive maps, delay analytics, and weather intelligence.",
+  "description": "See where Indian trains are, how late they are, and the weather along the route.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f172a",
@@ -12,28 +12,31 @@
       "src": "/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "maskable any"
+      "purpose": "any"
     },
     {
       "src": "/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "maskable any"
+      "purpose": "any"
     }
   ],
   "shortcuts": [
     {
-      "name": "Search Trains",
-      "short_name": "Search",
-      "url": "/?search=1",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
-    },
-    {
       "name": "My Favorites",
       "short_name": "Favorites",
       "url": "/favorites",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ],
-  "categories": ["travel", "navigation", "utilities"]
+  "categories": [
+    "travel",
+    "navigation",
+    "utilities"
+  ]
 }
