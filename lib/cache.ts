@@ -11,7 +11,7 @@ interface Entry {
 const memory = new Map<string, Entry>();
 const MAX_ENTRIES = 5000;
 
-export const CACHE_TTL = { weather: 15 * 60, terrain: 24 * 3600, elevation: 7 * 24 * 3600 } as const;
+export const CACHE_TTL = { weather: 15 * 60, elevation: 7 * 24 * 3600 } as const;
 
 let redis: Redis | null | undefined;
 function getRedis(): Redis | null {

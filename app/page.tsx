@@ -36,9 +36,9 @@ const STATS = [
 
 const FEATURES = [
   { icon: Navigation, title: 'Train position', desc: 'See the last reported position on a map, with a label showing how fresh it is.', bgColor: 'bg-blue-500/10', textColor: 'text-blue-600' },
-  { icon: Timer, title: 'Delays by stop', desc: 'How late the train was at each stop, and a rough estimate for the destination.', bgColor: 'bg-amber-500/10', textColor: 'text-amber-600' },
+  { icon: Timer, title: 'Delays by stop', desc: 'How late the train was at each stop, and when it is expected at the next ones.', bgColor: 'bg-amber-500/10', textColor: 'text-amber-600' },
   { icon: Cloud, title: 'Weather', desc: 'Current weather at the last stop, the next stop and the destination.', bgColor: 'bg-emerald-500/10', textColor: 'text-emerald-600' },
-  { icon: Map, title: 'Route details', desc: 'Elevation along the line, and the rivers, cities and peaks near it.', bgColor: 'bg-rose-500/10', textColor: 'text-rose-600' },
+  { icon: Map, title: 'Route details', desc: 'The full route on a map, with the elevation along the line.', bgColor: 'bg-rose-500/10', textColor: 'text-rose-600' },
   { icon: Shield, title: 'Safety shortcuts', desc: 'Call 112 or 139, or text your contacts with your train and location filled in.', bgColor: 'bg-violet-500/10', textColor: 'text-violet-600' },
   { icon: Globe, title: 'Share a train', desc: 'Send a link so family can follow the same train.', bgColor: 'bg-sky-500/10', textColor: 'text-sky-600' },
 ];
@@ -46,7 +46,7 @@ const FEATURES = [
 const FAQ_ITEMS = [
   {
     question: 'Where does the live data come from?',
-    answer: 'Position and delay come from the RailRadar API. The page checks for updates every minute, and results are shared between visitors for about two minutes to stay within the API limit.',
+    answer: 'Position and delay come from the RailRadar API. The page checks for updates every 2 minutes, and visitors share each result for a few minutes to stay within the API limit.',
   },
   {
     question: 'What happens when live data is unavailable?',
@@ -57,8 +57,8 @@ const FAQ_ITEMS = [
     answer: 'Search covers 5,207 trains from an open dataset that is several years old, so some newer trains are missing from search. You can still open a train by typing its number.',
   },
   {
-    question: 'How accurate is the delay estimate?',
-    answer: 'It is a rough guess from simple rules about the current delay, weather and time of day. It has not been checked against past delays.',
+    question: 'Where do expected arrival times come from?',
+    answer: 'They come from RailRadar and can change during the journey. Leave some spare time if you have a connection.',
   },
   {
     question: 'Is RailGaadi affiliated with Indian Railways?',

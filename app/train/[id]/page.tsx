@@ -6,10 +6,10 @@ import { useParams } from 'next/navigation';
 import { ArrowLeft, Share2, Check, MapPin, CloudSun, Mountain, AlertCircle } from 'lucide-react';
 import { useLiveJourney } from '@/hooks/useLiveJourney';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ArrivalCard } from '@/components/journey/ArrivalCard';
 import { ErrorCard } from '@/components/ui/ErrorCard';
 import { FavoriteButton } from '@/features/favorites/FavoriteButton';
 import { useStaticTrain } from '@/hooks/useStaticTrain';
-import { useWeather } from '@/hooks/useWeather';
 import { ApiError } from '@/lib/client-api';
 import { shareLink } from '@/utils/share';
 import { cn } from '@/utils/cn';
@@ -54,14 +54,6 @@ const AnalyticsDashboard = dynamic(
     loading: () => <Skeleton className="h-96 w-full rounded-3xl" />,
   }
 );
-
-const TerrainPanel = dynamic(() => import('@/features/terrain/TerrainPanel').then((m) => m.TerrainPanel), {
-  loading: () => <Skeleton className="h-80 w-full rounded-3xl" />,
-});
-
-const PredictionCard = dynamic(() => import('@/components/journey/PredictionCard').then((m) => m.PredictionCard), {
-  loading: () => <Skeleton className="h-24 w-full rounded-2xl" />,
-});
 
 const SafetyPanel = dynamic(() => import('@/components/safety/SafetyPanel').then((m) => m.SafetyPanel), {
   loading: () => <Skeleton className="h-20 w-full rounded-2xl" />,
@@ -123,7 +115,6 @@ export default function TrainJourneyPage() {
   // Use live data if available, otherwise show static data immediately
   const journey = liveData || staticData;
 
-  const { data: weather } = useWeather(journey?.isFallback ? undefined : (journey?.currentStation ?? journey?.previousStation));
 
   const handleShare = async () => {
     const url = `${window.location.origin}/share/${trainId}`;
@@ -230,7 +221,16 @@ export default function TrainJourneyPage() {
         <JourneyCard journey={journey} onRefresh={() => refetch()} isRefreshing={isRefetching} />
       </div>
 
-      <PredictionCard journey={journey} weather={weather ?? null} />
+      <ArrivalCard journey={journey} />
+
+      {journey.hasExceptions && (
+        <div role="alert" className="glass-panel flex items-center gap-3 rounded-2xl p-4 border border-rose-500/30">
+          <AlertCircle className="h-5 w-5 text-rose-500 flex-shrink-0" />
+          <p className="text-sm text-slate-700 dark:text-slate-200">
+            This run has a cancellation, diversion or time change. Check with Indian Railways on 139 before you travel.
+          </p>
+        </div>
+      )}
 
       <SafetyPanel journey={journey} />
 
@@ -285,10 +285,7 @@ export default function TrainJourneyPage() {
           {activeTab === 'map' && <MapView journey={journey} className="h-[480px] w-full" />}
           {activeTab === 'weather' && <WeatherPanel journey={journey} />}
           {activeTab === 'analytics' && (
-            <>
-              <AnalyticsDashboard journey={journey} />
-              <TerrainPanel trainId={journey.trainId} />
-            </>
+            <AnalyticsDashboard journey={journey} />
           )}
         </div>
 

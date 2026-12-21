@@ -91,7 +91,7 @@ export function JourneyCard({
               {t('train.last_station')}
             </span>
             <p className="font-semibold text-slate-900 dark:text-white">
-              {journey.currentStation?.name || journey.previousStation?.name || 'Not known'}
+              {journey.lastSeenAt ?? 'Not known'}
             </p>
             {journey.currentStation?.platform && (
               <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -108,13 +108,13 @@ export function JourneyCard({
           </div>
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              {t('train.speed')}
+              {journey.speedKmh === null ? t('train.speed') : t('train.speed_now')}
             </span>
             <div className="flex items-baseline gap-1">
               <span className="font-mono text-xl font-bold text-slate-900 dark:text-white">
-                {journey.averageSpeedKmh ?? '–'}
+                {journey.speedKmh ?? journey.averageSpeedKmh ?? '–'}
               </span>
-              {journey.averageSpeedKmh !== null && <span className="text-xs font-semibold text-slate-500">km/h</span>}
+              {(journey.speedKmh ?? journey.averageSpeedKmh) !== null && <span className="text-xs font-semibold text-slate-500">km/h</span>}
             </div>
           </div>
         </div>
@@ -138,7 +138,7 @@ export function JourneyCard({
 
       {/* Footer Meta */}
       <div className="mt-4 flex items-center justify-between text-xs text-slate-400">
-        <span>Checks for updates every minute</span>
+        <span>Checks for updates every 2 minutes</span>
         {!journey.isFallback && <span>Updated {formatTimeAgo(journey.lastUpdated)}</span>}
       </div>
     </div>

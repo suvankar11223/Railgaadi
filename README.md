@@ -2,15 +2,16 @@
 
 A web app for checking on Indian trains: the last reported position on a map, how late the train is, the weather along the way, and shortcuts for getting help.
 
+**Live site:** https://railgaadi-one.vercel.app
+
 When live data is missing, RailGaadi says so. It does not guess where a train is.
 
 ## Features
 
 - **Search** 5,207 trains by number, name or station. It runs in the browser and also works offline.
-- **Status:** position, delay, next stop with its expected arrival, and a label showing how old the data is.
+- **Status:** last known position, speed, delay, expected arrival at each stop, and a label showing how old the data is.
 - **Weather** at the last stop, the next stop and the destination.
-- **Route:** elevation along the line, and the cities, rivers and peaks near it.
-- **Delay estimate** from a few simple rules. It is not a trained model and has not been checked against past delays.
+- **Route:** the line on a map, and the elevation along it.
 - **Safety:** call 112 or 139, or text saved contacts with your train and location filled in. Nothing is sent until you tap it.
 - **Offline:** the last live status of each train you opened is kept on your device.
 - Main labels in English and Hindi, saved trains, and share links.
@@ -25,17 +26,18 @@ flowchart LR
   J -->|no live data| T[Bundled timetable data]
   B -->|/api/weather| W[OpenWeather]
   B -->|/api/analytics| E[Open-Meteo elevation]
-  B -->|/api/terrain| O[OpenStreetMap Overpass]
 ```
 
-The RailRadar free tier allows about 50 requests a day, so the app is careful with them:
+The [RailRadar free plan](https://railradar.in/docs/rate-limits) allows 500 requests a month, so the app is careful with them:
 
-- Live results are shared between visitors for 2 minutes, and simultaneous requests for one train become a single call.
+- Visitors share each live result for 5 minutes, and simultaneous requests for one train become a single call.
+- Results are kept 3 times longer when fewer than 100 requests are left, and for 30 minutes once a journey ends.
+- Each visitor can start 10 new live lookups every 10 minutes.
 - Route shapes come from local data instead of a second request.
-- When the limit is reached, calls stop for 15 minutes and pages show the timetable details.
+- When the monthly limit is reached, calls pause for 6 hours at a time and pages show the timetable details.
 - After an outage, live data is tried again within a minute.
 
-If weather, elevation or map data fails, the page says it is unavailable.
+If weather or elevation data fails, the page says it is unavailable.
 
 **Stack:** Next.js 16, React 19, TypeScript, Tailwind CSS, MapLibre GL, TanStack Query, Zustand, Upstash Redis, Vitest
 
@@ -69,14 +71,13 @@ Open http://localhost:3000. It runs without any keys, but you need `RAILRADAR_AP
 | `GET /api/search?query=mumbai rajdhani` | Matching trains |
 | `GET /api/weather?lat=28.6&lng=77.2` | Current weather, for places in and around India |
 | `GET /api/analytics/12951` | Elevation along the route |
-| `GET /api/terrain?trainId=12951` | Named places near the route |
 | `GET /api/health` | Which services are configured |
 
 ## Known limits
 
 - The bundled train list is several years old, so newer trains are missing from search. You can still open them by number.
 - The request limit per visitor is kept in memory, so each server instance counts separately.
-- Speed is the timetable average, because RailRadar does not report current speed.
+- On the free RailRadar plan, 500 requests is about 16 a day. Raise `LIVE_CACHE_SECONDS` or upgrade the plan if you expect regular visitors.
 
 ## Data and credits
 
@@ -84,7 +85,7 @@ Open http://localhost:3000. It runs without any keys, but you need `RAILRADAR_AP
 - Live status: [RailRadar](https://railradar.in)
 - Weather: [OpenWeather](https://openweathermap.org)
 - Elevation: [Open-Meteo](https://open-meteo.com), using Copernicus DEM data
-- Map and places: [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [CARTO](https://carto.com/attributions)
+- Map: [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [CARTO](https://carto.com/attributions)
 
 RailGaadi is an independent project and is not connected to Indian Railways or IRCTC.
 

@@ -5,9 +5,11 @@ export interface Station {
   lng: number;
   scheduledArrival: string;
   scheduledDeparture: string;
+  /** Reported time for stops already reached, expected time for later ones. */
   actualArrival?: string;
   actualDeparture?: string;
-  delayMinutes: number;
+  /** Null when the source has no delay for this stop. */
+  delayMinutes: number | null;
   distanceKm: number;
   status: 'passed' | 'current' | 'upcoming';
   platform?: string;
@@ -35,17 +37,24 @@ export interface LiveJourney {
   /** 'unknown' when only the timetable database is available. */
   status: JourneyStatus;
   delayMinutes: number;
-  /** Average speed from the timetable. The data source does not report current speed. */
+  /** Speed reported with the latest position, when there is one. */
+  speedKmh: number | null;
+  /** Timetable average, shown when the current speed is unknown. */
   averageSpeedKmh: number | null;
+  /** Station the train is at or last passed. It may not be a scheduled stop. */
+  lastSeenAt?: string;
+  /** True when this run has a cancellation, diversion or reschedule. */
+  hasExceptions: boolean;
   distanceCoveredKm: number;
   remainingDistanceKm: number;
   totalDistanceKm: number;
   completionPercentage: number;
-  /** Next stop with its expected arrival, including the current delay. */
+  /** Next scheduled stop with its expected arrival. */
   ETA: string;
   previousStation?: Station;
   currentStation?: Station;
   nextStation?: Station;
+  /** Scheduled stops only, not every station the train passes. */
   stations: Station[];
   routeGeometry?: [number, number][]; // [lng, lat]
   dataFreshness: DataFreshness;

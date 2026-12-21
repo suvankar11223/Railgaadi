@@ -47,7 +47,7 @@ const stationPopup = (s: Station, hasLive: boolean) => `
   <div class="p-2 font-sans text-slate-900">
     <div class="font-bold text-xs">${esc(s.name)} (${esc(s.code)})</div>
     <div class="text-[11px]">${esc(s.distanceKm)} km from origin</div>
-    ${hasLive && s.status !== 'upcoming' ? `<div class="text-[11px]">${s.delayMinutes > 0 ? `${esc(s.delayMinutes)} min late` : 'On time'}</div>` : ''}
+    ${hasLive && s.delayMinutes !== null ? `<div class="text-[11px]">${s.delayMinutes > 0 ? `${esc(s.delayMinutes)} min late` : 'On time'}</div>` : ''}
     ${s.platform ? `<div class="text-[11px]">Platform ${esc(s.platform)}</div>` : ''}
   </div>`;
 

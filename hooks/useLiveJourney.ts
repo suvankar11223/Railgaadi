@@ -28,7 +28,7 @@ export function useLiveJourney(trainId: string) {
     queryFn: () => fetchJourney(trainId),
     enabled: Boolean(trainId),
     networkMode: 'always', // lets the saved copy load while offline
-    refetchInterval: autoRefresh ? 60_000 : false,
+    refetchInterval: autoRefresh ? 2 * 60_000 : false,
     refetchOnWindowFocus: false,
     staleTime: 30_000,
     retry: (count, err) => !(err instanceof ApiError) && count < 1,

@@ -73,7 +73,7 @@ export function MobileJourneySummary({ journey }: MobileJourneySummaryProps) {
       {/* Live stats row */}
       <div className="flex items-center gap-3">
         {[
-          { icon: Gauge, value: journey.averageSpeedKmh ? `${journey.averageSpeedKmh} km/h` : '–', label: 'Avg speed' },
+          { icon: Gauge, value: journey.speedKmh !== null ? `${journey.speedKmh} km/h` : journey.averageSpeedKmh ? `${journey.averageSpeedKmh} km/h` : '–', label: journey.speedKmh !== null ? 'Speed' : 'Avg speed' },
           { icon: Activity, value: journey.isFallback ? '–' : `${journey.distanceCoveredKm} km`, label: 'Covered' },
           { icon: Clock, value: journey.ETA, label: 'Next stop' },
         ].map(({ icon: Icon, value, label }) => (

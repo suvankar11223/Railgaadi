@@ -34,7 +34,7 @@ export function cleanPhone(input: string): string | null {
 }
 
 export function sosMessage(journey: LiveJourney, coords?: { lat: number; lng: number }, now = new Date()): string {
-  const near = journey.isFallback ? undefined : (journey.currentStation ?? journey.previousStation)?.name;
+  const near = journey.lastSeenAt;
   const time = now.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
   const parts = [`I need help. I am on train ${journey.number} ${journey.name}.`];
   if (near) parts.push(`Last station: ${near}.`);

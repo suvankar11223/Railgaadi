@@ -19,9 +19,9 @@ const hits = new Map<string, { count: number; resetAt: number }>();
  * Basic per-visitor limit that protects the upstream API quotas.
  * It is kept in memory, so on serverless hosting each instance counts separately.
  */
-export function isRateLimited(request: Request, max = 60, windowMs = 60_000): boolean {
+export function isRateLimited(request: Request, max = 60, windowMs = 60_000, scope = 'all'): boolean {
   const now = Date.now();
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
+  const ip = `${scope}:${request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local'}`;
   if (hits.size > 5000) for (const [key, hit] of hits) if (now > hit.resetAt) hits.delete(key);
   const hit = hits.get(ip);
   if (!hit || now > hit.resetAt) {

@@ -17,7 +17,7 @@ async function build(trainId: string): Promise<LiveJourney | null> {
     lng: at?.lng ?? 0,
     scheduledArrival: '--:--',
     scheduledDeparture: '--:--',
-    delayMinutes: 0,
+    delayMinutes: null,
     distanceKm,
     status: 'upcoming',
   });
@@ -31,7 +31,9 @@ async function build(trainId: string): Promise<LiveJourney | null> {
     currentLocation: { lat: from?.lat ?? 0, lng: from?.lng ?? 0 },
     status: 'unknown',
     delayMinutes: 0,
+    speedKmh: null,
     averageSpeedKmh: null,
+    hasExceptions: false,
     distanceCoveredKm: 0,
     remainingDistanceKm: train.d,
     totalDistanceKm: train.d,

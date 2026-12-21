@@ -2,12 +2,12 @@ import 'server-only';
 import { env } from '@/config/env';
 import type { LiveJourney, Station } from '@/types/train';
 import { coalesceRequest, getCached, setCached } from './cache';
-import { fetchLive, QuotaExceededError, toJourney } from './railradar';
+import { fetchLive, freshnessOf, QuotaExceededError, toJourney } from './railradar';
 import { getRouteGeometry } from './routes';
 import { getStationCoords, trains } from './trains-db';
 
 const QUOTA_KEY = 'railradar:quota-exceeded';
-const QUOTA_PAUSE_SECONDS = 15 * 60;
+const LOW_QUOTA = 100;
 const FALLBACK_SECONDS = 60; // short, so live data returns soon after an outage
 
 /** Live data failed and the train is not in the local list, so nothing can be shown. */
@@ -26,7 +26,7 @@ async function timetableOnly(number: string, reason: LiveJourney['fallbackReason
     lng: getStationCoords(code)?.lng ?? 0,
     scheduledArrival: '--:--',
     scheduledDeparture: '--:--',
-    delayMinutes: 0,
+    delayMinutes: null,
     distanceKm: distance,
     status: 'upcoming',
   });
@@ -41,7 +41,9 @@ async function timetableOnly(number: string, reason: LiveJourney['fallbackReason
     currentLocation: { lat: stations[0].lat, lng: stations[0].lng },
     status: 'unknown',
     delayMinutes: 0,
+    speedKmh: null,
     averageSpeedKmh: null,
+    hasExceptions: false,
     distanceCoveredKm: 0,
     remainingDistanceKm: train.d,
     totalDistanceKm: train.d,
@@ -63,34 +65,58 @@ async function timetableOrThrow(number: string, reason: 'quota' | 'unavailable')
   return journey;
 }
 
-async function load(number: string): Promise<LiveJourney | null> {
-  if (!env.RAILRADAR_API_KEY) return timetableOrThrow(number, 'unavailable');
-  if (await getCached<boolean>(QUOTA_KEY)) return timetableOrThrow(number, 'quota');
+/** How long to reuse a live result. Longer when it will not change soon or few requests are left. */
+export function liveSeconds(journey: LiveJourney, remaining: number | null): number {
+  if (journey.status === 'completed' || journey.status === 'cancelled') return 30 * 60;
+  const base = remaining !== null && remaining < LOW_QUOTA ? env.LIVE_CACHE_SECONDS * 3 : env.LIVE_CACHE_SECONDS;
+  return journey.status === 'not_started' ? Math.max(base, 15 * 60) : base;
+}
+
+async function load(number: string): Promise<{ journey: LiveJourney | null; seconds: number }> {
+  const fallback = async (reason: 'quota' | 'unavailable') => ({ journey: await timetableOrThrow(number, reason), seconds: FALLBACK_SECONDS });
+
+  if (!env.RAILRADAR_API_KEY) return fallback('unavailable');
+  if (await getCached<boolean>(QUOTA_KEY)) return fallback('quota');
   try {
-    const raw = await fetchLive(number);
-    if (raw) return toJourney(raw, await getRouteGeometry(number));
-    return timetableOnly(number, 'unavailable');
+    const { data, remaining } = await fetchLive(number);
+    // RailRadar has nothing for this train, so asking again soon would waste requests.
+    if (!data) return { journey: await timetableOnly(number, 'unavailable'), seconds: 30 * 60 };
+    const journey = toJourney(data, await getRouteGeometry(number));
+    return { journey, seconds: liveSeconds(journey, remaining) };
   } catch (err) {
     if (err instanceof QuotaExceededError) {
-      // Stop calling for a while instead of spending every visit on a refused request.
-      await setCached(QUOTA_KEY, true, QUOTA_PAUSE_SECONDS);
-      return timetableOrThrow(number, 'quota');
+      await setCached(QUOTA_KEY, true, err.retryAfterSeconds);
+      return fallback('quota');
     }
     console.warn(`[journey] live data failed for ${number}:`, err instanceof Error ? err.message : err);
-    return timetableOrThrow(number, 'unavailable');
+    return fallback('unavailable');
   }
 }
 
-/** Live journey, or timetable details when live data is unavailable. Null for an unknown train. */
-export async function getJourney(number: string): Promise<{ journey: LiveJourney | null; cached: boolean }> {
-  const key = `live:v2:${number}`;
-  const cached = await getCached<LiveJourney>(key);
-  if (cached) return { journey: cached, cached: true };
+interface Result {
+  journey: LiveJourney | null;
+  cached: boolean;
+}
+
+/**
+ * Live journey, or timetable details when live data is unavailable. Null for an unknown train.
+ * `mayFetch` is asked only when a new RailRadar request is needed, so one visitor cannot use up the quota.
+ */
+export async function getJourney(number: string, mayFetch: () => boolean = () => true): Promise<Result> {
+  const key = `live:v3:${number}`;
+  const cached = await getCached<{ journey: LiveJourney | null }>(key);
+  if (cached) {
+    const { journey } = cached;
+    // A saved result gets older while it waits, so work out its age again.
+    const aged = journey && !journey.isFallback ? { ...journey, dataFreshness: freshnessOf(journey.lastUpdated) } : journey;
+    return { journey: aged, cached: true };
+  }
+  if (!mayFetch()) return { journey: await timetableOrThrow(number, 'quota'), cached: false };
 
   const journey = await coalesceRequest(key, async () => {
-    const fresh = await load(number);
-    if (fresh) await setCached(key, fresh, fresh.isFallback ? FALLBACK_SECONDS : env.LIVE_CACHE_SECONDS);
-    return fresh;
+    const { journey, seconds } = await load(number);
+    await setCached(key, { journey }, seconds);
+    return journey;
   });
   return { journey, cached: false };
 }

@@ -18,7 +18,9 @@ export function AnalyticsDashboard({ journey }: { journey: LiveJourney }) {
   });
 
   // Only stops the train has reached have a real delay.
-  const delays = journey.isFallback ? [] : journey.stations.filter((s) => s.status !== 'upcoming');
+  const delays = journey.isFallback
+    ? []
+    : journey.stations.flatMap((s) => (s.status !== 'upcoming' && s.delayMinutes !== null ? [{ ...s, delayMinutes: s.delayMinutes }] : []));
   const maxDelay = Math.max(1, ...delays.map((s) => s.delayMinutes));
 
   const cards = [

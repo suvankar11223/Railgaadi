@@ -46,7 +46,8 @@ export function Timeline({ stations, currentStationCode, dataFreshness, classNam
             const isPassed = st.status === 'passed';
             const isCurrent = st.status === 'current' || st.code === currentStationCode;
             const isUpcoming = st.status === 'upcoming';
-            const delayInfo = formatDelay(st.delayMinutes);
+            const delay = dataFreshness === 'fallback' ? null : st.delayMinutes;
+            const time = st.actualArrival ?? st.actualDeparture ?? (st.scheduledArrival !== '--:--' ? st.scheduledArrival : st.scheduledDeparture);
 
             return (
               <div key={st.code + idx} className="relative flex items-start justify-between gap-4">
@@ -102,16 +103,11 @@ export function Timeline({ stations, currentStationCode, dataFreshness, classNam
 
                 {/* Schedule vs Actual Timing */}
                 <div className="text-right font-mono text-xs">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200">
-                    {st.actualArrival || st.scheduledArrival}
-                  </div>
-                  {dataFreshness === 'fallback' || isUpcoming ? null : st.delayMinutes > 0 ? (
-                    <div className={cn('text-[11px] font-bold', delayInfo.color)}>
-                      +{st.delayMinutes}m delay
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                      On Time
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">{time}</div>
+                  {delay !== null && (
+                    <div className={cn('text-[11px] font-semibold', formatDelay(delay).color)}>
+                      {isUpcoming && 'Expected · '}
+                      {delay > 0 ? `${delay} min late` : 'On time'}
                     </div>
                   )}
                 </div>
