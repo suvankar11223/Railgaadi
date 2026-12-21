@@ -4,12 +4,16 @@ import { formatDelay } from '@/utils/format';
 import { cn } from '@/utils/cn';
 
 interface DelayBadgeProps {
-  delayMinutes: number;
+  /** Null when there is no live data. */
+  delayMinutes: number | null;
   className?: string;
 }
 
 export function DelayBadge({ delayMinutes, className }: DelayBadgeProps) {
-  const { text, badgeBg } = formatDelay(delayMinutes);
+  const { text, badgeBg } =
+    delayMinutes === null
+      ? { text: 'Delay unknown', badgeBg: 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20' }
+      : formatDelay(delayMinutes);
 
   return (
     <span

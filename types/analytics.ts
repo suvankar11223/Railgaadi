@@ -1,12 +1,8 @@
-import { ElevationPoint } from '@/lib/opentopography';
+import type { ElevationPoint } from '@/lib/elevation';
 
 export interface AnalyticsResponse {
   trainId: string;
-  totalDistanceKm: number;
-  distanceCoveredKm: number;
-  remainingDistanceKm: number;
-  completionPercentage: number;
-  highestElevationM: number;
+  /** Null when the elevation service is unavailable or the route is unknown. */
+  highestElevationM: number | null;
   elevationProfile: ElevationPoint[];
-  delayHistory: { stationCode: string; stationName: string; delayMinutes: number }[];
 }

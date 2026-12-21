@@ -2,7 +2,7 @@ import { openDB, IDBPDatabase } from 'idb';
 import { LiveJourney } from '@/types/train';
 
 const DB_NAME = 'railgaadi-offline';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // raise this when the shape of LiveJourney changes
 const STORE_NAME = 'journeys';
 const MAX_ENTRIES = 50;
 
@@ -13,9 +13,9 @@ function getDB() {
   if (!dbPromise) {
     dbPromise = openDB(DB_NAME, DB_VERSION, {
       upgrade(db) {
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME);
-        }
+        // Saved journeys from an older version have a different shape, so start again.
+        if (db.objectStoreNames.contains(STORE_NAME)) db.deleteObjectStore(STORE_NAME);
+        db.createObjectStore(STORE_NAME);
       },
     });
   }
@@ -54,7 +54,7 @@ export async function getCachedJourney(trainId: string): Promise<LiveJourney | n
 
     const journey = entry.data as LiveJourney;
     // Mark as stale if data is older than 5 minutes
-    const dataAge = Date.now() - new Date(journey.lastActualUpdate || journey.lastUpdated).getTime();
+    const dataAge = Date.now() - new Date(journey.lastUpdated).getTime();
     const isStale = dataAge > 5 * 60_000;
 
     // Clone to avoid mutating cached object

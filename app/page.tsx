@@ -6,114 +6,63 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Train, ArrowRight, Sparkles, Clock, History, MapPin, Zap,
-  Search, Loader2, AlertCircle, X, TrendingUp, Globe, Shield,
-  BarChart3, Cloud, Navigation, ChevronRight, Map, ArrowLeftRight,
-  Users, Route, Timer, Star, ChevronDown, Ticket, Wifi,
-  CircleDot, Footprints
+  Train, ArrowRight, History, MapPin, Search, Loader2, AlertCircle, X, Globe, Shield,
+  Cloud, Navigation, ChevronRight, Map, Timer, Star, Ticket, CircleDot, Footprints
 } from 'lucide-react';
 import { useTrainSearch } from '@/hooks/useTrainSearch';
-import { preloadTrainIndex } from '@/lib/client-trains-db';
+import { loadTrains } from '@/lib/client-trains-db';
+import { toSearchResult } from '@/lib/train-search';
 import { useSearchStore } from '@/store/search';
 import { SearchResult } from '@/types/train';
 import { cn } from '@/utils/cn';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 
 const POPULAR_TRAINS = [
-  { number: '12951', name: 'Mumbai Rajdhani Express', from: 'Mumbai Central', to: 'New Delhi', time: '16h 35m', days: 'Daily' },
-  { number: '22436', name: 'Varanasi Vande Bharat', from: 'New Delhi', to: 'Varanasi Jn', time: '8h 00m', days: 'Mon, Wed, Fri' },
-  { number: '12301', name: 'Howrah Rajdhani Express', from: 'New Delhi', to: 'Howrah', time: '17h 20m', days: 'Daily' },
-  { number: '12621', name: 'Tamil Nadu Express', from: 'New Delhi', to: 'Chennai Central', time: '33h 10m', days: 'Daily' },
-  { number: '12001', name: 'Bhopal Shatabdi Express', from: 'New Delhi', to: 'Bhopal', time: '8h 10m', days: 'Daily' },
-  { number: '12259', name: 'Sealdah Duronto Express', from: 'Sealdah', to: 'New Delhi', time: '17h 10m', days: 'Daily' },
+  { number: '12951', name: 'Mumbai Rajdhani', from: 'Mumbai Central', to: 'New Delhi' },
+  { number: '12301', name: 'Howrah Rajdhani', from: 'Howrah', to: 'New Delhi' },
+  { number: '12621', name: 'Tamil Nadu Express', from: 'Chennai Central', to: 'New Delhi' },
+  { number: '12001', name: 'Bhopal Shatabdi', from: 'Bhopal', to: 'New Delhi' },
+  { number: '12259', name: 'Sealdah Duronto', from: 'Kolkata Sealdah', to: 'New Delhi' },
 ];
 
 const STATS = [
-  { value: '13M+', label: 'Daily Passengers', icon: Users },
-  { value: '68,000', label: 'Km Network', icon: Route },
-  { value: '12,000+', label: 'Trains Running', icon: Train },
-  { value: '7,000+', label: 'Stations Connected', icon: MapPin },
+  { value: '5,207', label: 'Trains you can search', icon: Train },
+  { value: '8,697', label: 'Stations with a map position', icon: MapPin },
+  { value: 'None', label: 'Login needed', icon: Shield },
 ];
 
 const FEATURES = [
-  {
-    icon: Navigation,
-    title: 'Live GPS Tracking',
-    desc: 'Real-time train location on vector maps with animated markers and route glow.',
-    color: 'from-blue-500 to-cyan-500',
-    bgColor: 'bg-blue-500/10',
-    textColor: 'text-blue-600',
-  },
-  {
-    icon: Timer,
-    title: 'Delay Analytics',
-    desc: 'Historical delay patterns and real-time ETA predictions powered by RailRadar.',
-    color: 'from-amber-500 to-orange-500',
-    bgColor: 'bg-amber-500/10',
-    textColor: 'text-amber-600',
-  },
-  {
-    icon: Cloud,
-    title: 'Weather Intelligence',
-    desc: 'Per-station live weather conditions and forecasts for journey planning.',
-    color: 'from-emerald-500 to-teal-500',
-    bgColor: 'bg-emerald-500/10',
-    textColor: 'text-emerald-600',
-  },
-  {
-    icon: Map,
-    title: 'Terrain Insights',
-    desc: 'Elevation profiles and terrain features along your train route.',
-    color: 'from-rose-500 to-pink-500',
-    bgColor: 'bg-rose-500/10',
-    textColor: 'text-rose-600',
-  },
-  {
-    icon: BarChart3,
-    title: 'Journey Analytics',
-    desc: 'Speed, distance, and elevation data visualized in real-time dashboards.',
-    color: 'from-violet-500 to-purple-500',
-    bgColor: 'bg-violet-500/10',
-    textColor: 'text-violet-600',
-  },
-  {
-    icon: Globe,
-    title: 'Share Journeys',
-    desc: 'Generate public links to share live train status with friends and family.',
-    color: 'from-sky-500 to-blue-500',
-    bgColor: 'bg-sky-500/10',
-    textColor: 'text-sky-600',
-  },
+  { icon: Navigation, title: 'Train position', desc: 'See the last reported position on a map, with a label showing how fresh it is.', bgColor: 'bg-blue-500/10', textColor: 'text-blue-600' },
+  { icon: Timer, title: 'Delays by stop', desc: 'How late the train was at each stop, and when it is expected at the next ones.', bgColor: 'bg-amber-500/10', textColor: 'text-amber-600' },
+  { icon: Cloud, title: 'Weather', desc: 'Current weather at the last stop, the next stop and the destination.', bgColor: 'bg-emerald-500/10', textColor: 'text-emerald-600' },
+  { icon: Map, title: 'Route details', desc: 'The full route on a map, with the elevation along the line.', bgColor: 'bg-rose-500/10', textColor: 'text-rose-600' },
+  { icon: Shield, title: 'Safety shortcuts', desc: 'Call 112 or 139, or text your contacts with your train and location filled in.', bgColor: 'bg-violet-500/10', textColor: 'text-violet-600' },
+  { icon: Globe, title: 'Share a train', desc: 'Send a link so family can follow the same train.', bgColor: 'bg-sky-500/10', textColor: 'text-sky-600' },
 ];
 
 const FAQ_ITEMS = [
   {
-    question: 'How does RailGaadi track trains in real-time?',
-    answer: 'RailGaadi integrates with RailRadar API, which aggregates GPS data from Indian Railways\' onboard systems. We poll this data every 30 seconds to provide live position updates, delay information, and ETA predictions on interactive vector maps.',
+    question: 'Where does the live data come from?',
+    answer: 'Position and delay come from the RailRadar API. The page checks for updates every 2 minutes, and visitors share each result for a few minutes to stay within the API limit.',
+  },
+  {
+    question: 'What happens when live data is unavailable?',
+    answer: 'You see the route and end stations with a clear "No live data" label. RailGaadi does not guess where the train is.',
+  },
+  {
+    question: 'Can I look up any train?',
+    answer: 'Search covers 5,207 trains from an open dataset that is several years old, so some newer trains are missing from search. You can still open a train by typing its number.',
+  },
+  {
+    question: 'Where do expected arrival times come from?',
+    answer: 'They come from RailRadar and can change during the journey. Leave some spare time if you have a connection.',
   },
   {
     question: 'Is RailGaadi affiliated with Indian Railways?',
-    answer: 'RailGaadi is an independent platform that uses publicly available railway data sources including RailRadar API, OpenWeather, and OpenTopography. We are not affiliated with Indian Railways or IRCTC, but we strive to provide the most accurate tracking information.',
-  },
-  {
-    question: 'Can I track any train in India?',
-    answer: 'Yes, RailGaadi supports tracking for most Indian Railways trains including Rajdhani, Shatabdi, Vande Bharat, Duronto, and regular express trains. Our database includes over 5,000 trains for instant offline search, and you can track any train by entering its 5-digit number.',
-  },
-  {
-    question: 'How accurate is the delay prediction?',
-    answer: 'Our delay predictions are powered by historical delay data and real-time position analysis. While we strive for high accuracy, predictions can be affected by weather conditions, track maintenance, and other operational factors. We update our predictions every 30 seconds.',
-  },
-  {
-    question: 'Do I need to create an account?',
-    answer: 'No, RailGaadi is completely free and requires no registration. You can immediately start tracking trains, save favorites (stored locally in your browser), and share journey links without creating an account.',
-  },
-  {
-    question: 'What data sources does RailGaadi use?',
-    answer: 'We aggregate data from multiple sources: RailRadar API for live train positions, MapTiler for vector map tiles, OpenWeather for meteorological data, and OpenTopography for elevation profiles. All data is cached with intelligent TTL to minimize API calls.',
+    answer: 'No. It is an independent project and is not connected to Indian Railways or IRCTC.',
   },
 ];
 
@@ -131,7 +80,7 @@ export default function HomePage() {
   const { recentSearches, addRecentSearch, clearRecentSearches } = useSearchStore();
   const [inputValue, setInputValue] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const debouncedQuery = useDebounce(inputValue, 350);
+  const debouncedQuery = useDebounce(inputValue, 150);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -167,11 +116,10 @@ export default function HomePage() {
   // prefill resolve instantly (never blocks the main thread at bundle load).
   useEffect(() => {
     const t = setTimeout(() => {
-      preloadTrainIndex().catch(() => {});
-      POPULAR_TRAINS.forEach((train) => router.prefetch(`/train/${train.number}`));
+      loadTrains().catch(() => {});
     }, 1200);
     return () => clearTimeout(t);
-  }, [router]);
+  }, []);
 
   const handleSelect = (train: SearchResult) => {
     addRecentSearch(train);
@@ -180,12 +128,22 @@ export default function HomePage() {
     router.push(`/train/${train.number}`);
   };
 
-  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && inputValue.trim()) {
-      const first = searchResults?.[0];
-      if (first) handleSelect(first);
-      else router.push(`/train/${inputValue.trim()}`);
+  // Search for exactly what is typed now. The list on screen can be a moment behind.
+  const submit = async () => {
+    const text = inputValue.trim();
+    if (/^\d{4,5}$/.test(text)) {
+      const known = (await loadTrains().catch(() => null))?.get(text);
+      if (known) handleSelect(toSearchResult(known));
+      else router.push(`/train/${text}`);
+      return;
     }
+    if (!text) return;
+    const first = (await loadTrains().catch(() => null))?.search(text, 1)[0];
+    if (first) handleSelect(toSearchResult(first));
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') void submit();
     if (e.key === 'Escape') {
       setIsSearchOpen(false);
       inputRef.current?.blur();
@@ -219,8 +177,8 @@ export default function HomePage() {
               transition={{ duration: 0.5 }}
             >
               <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 backdrop-blur-md px-4 py-1.5 text-xs font-semibold text-white/90 mb-6">
-                <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Real-time Indian Railways Intelligence
+                <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Indian train tracker
               </span>
             </motion.div>
 
@@ -230,9 +188,9 @@ export default function HomePage() {
               transition={{ duration: 0.6, delay: 0.1 }}
               className="text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-white leading-[1.1]"
             >
-              Track Any Indian
+              Where is
               <br />
-              Train, <span className="text-cyan-300">Live.</span>
+              <span className="text-cyan-300">my train?</span>
             </motion.h1>
 
             <motion.p
@@ -241,8 +199,8 @@ export default function HomePage() {
               transition={{ duration: 0.6, delay: 0.2 }}
               className="mt-5 text-base sm:text-lg text-white/75 max-w-xl mx-auto leading-relaxed"
             >
-              Real-time GPS tracking, delay analytics, weather intelligence, and route maps
-              for every train across India — powered by RailRadar.
+              See where a train was last reported, how late it is, and the weather
+              along its route.
             </motion.p>
 
             <motion.div
@@ -275,11 +233,13 @@ export default function HomePage() {
                     onFocus={() => setIsSearchOpen(true)}
                     onKeyDown={handleInputKeyDown}
                     placeholder="Enter train number or name..."
+                    aria-label="Search trains"
                     className="w-full bg-transparent text-sm font-medium text-slate-900 placeholder-slate-400 outline-none"
                   />
 
                   {inputValue && (
                     <button
+                      aria-label="Clear search"
                       onClick={() => { setInputValue(''); setIsSearchOpen(false); }}
                       className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 transition-colors"
                     >
@@ -329,7 +289,7 @@ export default function HomePage() {
                           className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 mb-2 bg-rail-blue/10 dark:bg-rail-blue/20 text-rail-blue text-xs font-bold hover:bg-rail-blue hover:text-white transition-all"
                         >
                           <Train className="h-4 w-4" />
-                          <span>Track train #{inputValue.trim()} live →</span>
+                          <span>Open train #{inputValue.trim()} →</span>
                         </button>
                       )}
 
@@ -380,23 +340,18 @@ export default function HomePage() {
 
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs">
                 <span className="text-white/50 font-medium">Popular:</span>
-                {[
-                  { num: '12951', label: 'Rajdhani' },
-                  { num: '22436', label: 'Vande Bharat' },
-                  { num: '12301', label: 'Howrah Rajdhani' },
-                  { num: '12621', label: 'Tamil Nadu Exp' },
-                ].map((train) => (
+                {POPULAR_TRAINS.slice(0, 4).map((train) => (
                   <button
-                    key={train.num}
+                    key={train.number}
                     onClick={() => {
-                      setInputValue(train.num);
+                      setInputValue(train.number);
                       setIsSearchOpen(true);
                       inputRef.current?.focus();
                     }}
                     className="rounded-lg bg-white/10 backdrop-blur-sm border border-white/10 px-3 py-1.5 font-medium text-white/80 hover:bg-white/20 hover:text-white transition-all"
                   >
-                    <span className="font-mono text-[11px] font-bold">{train.num}</span>
-                    <span className="ml-1.5 text-white/60">{train.label}</span>
+                    <span className="font-mono text-[11px] font-bold">{train.number}</span>
+                    <span className="ml-1.5 text-white/60">{train.name}</span>
                   </button>
                 ))}
               </div>
@@ -409,7 +364,7 @@ export default function HomePage() {
               className="mt-6 flex items-center justify-center gap-2 text-xs text-white/50"
             >
               <Shield className="h-3.5 w-3.5" />
-              <span>Data sourced from RailRadar API · No login required</span>
+              <span>Live data from RailRadar · No login</span>
             </motion.div>
           </div>
         </div>
@@ -420,7 +375,7 @@ export default function HomePage() {
       {/* Stats */}
       <section className="relative -mt-8 z-20">
         <div className="glass-panel rounded-2xl p-6 shadow-glass">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             {STATS.map((stat, i) => (
               <motion.div
                 key={stat.label}
@@ -494,12 +449,8 @@ export default function HomePage() {
               Popular Trains
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Track India&apos;s most traveled trains in real-time
+              Well-known trains to try
             </p>
-          </div>
-          <div className="hidden sm:flex items-center gap-1 text-xs font-semibold text-rail-blue hover:text-rail-blue/80 transition-colors cursor-pointer">
-            View all trains
-            <ChevronRight className="h-3.5 w-3.5" />
           </div>
         </div>
 
@@ -520,9 +471,6 @@ export default function HomePage() {
                     <span className="rounded-lg bg-rail-blue/10 px-2.5 py-1 font-mono text-xs font-bold text-rail-blue">
                       #{train.number}
                     </span>
-                    <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-                      {train.days}
-                    </span>
                   </div>
 
                   <h3 className="font-bold text-sm text-slate-900 dark:text-white mb-2 truncate">
@@ -536,12 +484,8 @@ export default function HomePage() {
                   </div>
 
                   <div className="flex items-center justify-between pt-3 border-t border-slate-200/60 dark:border-slate-800/60">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                      <Clock className="h-3 w-3" />
-                      <span>{train.time}</span>
-                    </div>
-                    <div className="flex items-center gap-1 text-xs font-semibold text-rail-blue opacity-0 group-hover:opacity-100 transition-opacity">
-                      Track Live
+                    <div className="flex items-center gap-1 text-xs font-semibold text-rail-blue ">
+                      Open
                       <ArrowRight className="h-3 w-3" />
                     </div>
                   </div>
@@ -557,19 +501,14 @@ export default function HomePage() {
       <section className="mt-24 relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-8 md:p-14">
         <div className="grid md:grid-cols-2 gap-8 items-center">
           <div className="space-y-5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 backdrop-blur-sm border border-white/10 px-3 py-1 text-[11px] font-semibold text-white/80">
-              <Sparkles className="h-3 w-3 text-cyan-400" />
-              Powered by Modern Tech
-            </span>
             <h2 className="text-2xl md:text-3xl font-extrabold text-white leading-tight">
               Every journey,
               <br />
               <span className="text-cyan-300">beautifully tracked.</span>
             </h2>
             <p className="text-sm text-white/60 leading-relaxed max-w-md">
-              From the iconic WAP-7 hauling LHB coaches across the Gangetic plains to
-              the sleek Vande Bharat cutting through the Western Ghats — we track every
-              train with precision.
+              Save the trains you take often, share one with family, and open the last
+              live status you saw even without a connection.
             </p>
             <div className="flex items-center gap-3">
               <Button
@@ -579,7 +518,7 @@ export default function HomePage() {
                 <Search className="h-4 w-4 mr-2" />
                 Track a Train
               </Button>
-              <Button variant="outline" className="border-white/20 text-white hover:bg-white/10" asChild>
+              <Button variant="outline" className="border-white/30 bg-transparent text-white hover:bg-white/10 hover:text-white" asChild>
                 <Link href="/favorites">
                   <Star className="h-4 w-4 mr-2" />
                   Saved Trains
@@ -607,7 +546,7 @@ export default function HomePage() {
             Everything you need to track trains
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-            Live tracking, analytics, weather, and terrain — all in one place.
+            Status, weather and route details on one page.
           </p>
         </div>
 
@@ -656,14 +595,14 @@ export default function HomePage() {
               {
                 step: '02',
                 icon: CircleDot,
-                title: 'View Live Status',
-                desc: 'See real-time position, delay, speed, and ETA on the interactive map.',
+                title: 'Check the Status',
+                desc: 'See the last reported position, the delay and the next stop.',
               },
               {
                 step: '03',
                 icon: Footprints,
                 title: 'Explore the Route',
-                desc: 'Check weather, terrain, elevation profiles, and station-by-station timeline.',
+                desc: 'Check the weather, elevation and stop-by-stop timeline.',
               },
             ].map((item, i) => (
               <div key={item.step} className="relative flex flex-col items-center text-center">

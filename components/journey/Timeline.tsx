@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { CheckCircle2, Circle, Radio, Clock, WifiOff } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
+import { CheckCircle2, Circle, Radio, WifiOff } from 'lucide-react';
 import { Station, DataFreshness } from '@/types/train';
 import { formatDelay } from '@/utils/format';
 import { cn } from '@/utils/cn';
@@ -14,11 +15,12 @@ interface TimelineProps {
 }
 
 export function Timeline({ stations, currentStationCode, dataFreshness, className }: TimelineProps) {
+  const { t } = useI18n();
   return (
     <div className={cn('glass-panel rounded-3xl p-6 shadow-glass', className)}>
       <div className="mb-6 flex items-center justify-between">
         <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-          Station Route Timeline
+          {t('train.route')}
         </h3>
         {dataFreshness && (
           <span className={cn(
@@ -31,9 +33,9 @@ export function Timeline({ stations, currentStationCode, dataFreshness, classNam
           )}>
             {dataFreshness === 'fallback' && <WifiOff className="h-3 w-3" />}
             {dataFreshness === 'live' ? 'Live Data' :
-             dataFreshness === 'recent' ? 'Recent Data' :
+             dataFreshness === 'recent' ? 'Updated recently' :
              dataFreshness === 'estimated' ? 'Estimated' :
-             dataFreshness === 'stale' ? 'Stale Data' : 'Schedule Only'}
+             dataFreshness === 'stale' ? 'Stale Data' : 'No live data'}
           </span>
         )}
       </div>
@@ -44,13 +46,14 @@ export function Timeline({ stations, currentStationCode, dataFreshness, classNam
             const isPassed = st.status === 'passed';
             const isCurrent = st.status === 'current' || st.code === currentStationCode;
             const isUpcoming = st.status === 'upcoming';
-            const delayInfo = formatDelay(st.delayMinutes);
+            const delay = dataFreshness === 'fallback' ? null : st.delayMinutes;
+            const time = st.actualArrival ?? st.actualDeparture ?? (st.scheduledArrival !== '--:--' ? st.scheduledArrival : st.scheduledDeparture);
 
             return (
               <div key={st.code + idx} className="relative flex items-start justify-between gap-4">
                 {/* Custom Timeline Dot Marker */}
                 <div className="absolute -left-6 top-0.5 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full bg-background">
-                  {isPassed && (
+                  {isPassed && !isCurrent && (
                     <CheckCircle2 className="h-5 w-5 text-emerald-500 fill-emerald-500/20" />
                   )}
                   {isCurrent && (
@@ -59,7 +62,7 @@ export function Timeline({ stations, currentStationCode, dataFreshness, classNam
                       <span className="absolute h-8 w-8 rounded-full bg-rail-blue/20 animate-ping" />
                     </div>
                   )}
-                  {isUpcoming && (
+                  {isUpcoming && !isCurrent && (
                     <Circle className="h-4 w-4 text-slate-300 dark:text-slate-700" />
                   )}
                 </div>
@@ -82,7 +85,7 @@ export function Timeline({ stations, currentStationCode, dataFreshness, classNam
 
                     {isCurrent && (
                       <span className="rounded-md bg-rail-blue/10 px-2 py-0.5 font-mono text-[10px] font-bold text-rail-blue">
-                        LIVE LOCATION
+                        AT THIS STATION
                       </span>
                     )}
 
@@ -95,22 +98,16 @@ export function Timeline({ stations, currentStationCode, dataFreshness, classNam
 
                   <div className="mt-1 flex items-center gap-4 text-xs font-medium text-slate-500 dark:text-slate-400">
                     <span>{st.distanceKm} km</span>
-                    {st.haltMinutes && <span>Halt: {st.haltMinutes}m</span>}
                   </div>
                 </div>
 
                 {/* Schedule vs Actual Timing */}
                 <div className="text-right font-mono text-xs">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200">
-                    {st.actualArrival || st.scheduledArrival}
-                  </div>
-                  {st.delayMinutes > 0 ? (
-                    <div className={cn('text-[11px] font-bold', delayInfo.color)}>
-                      +{st.delayMinutes}m delay
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                      On Time
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">{time}</div>
+                  {delay !== null && (
+                    <div className={cn('text-[11px] font-semibold', formatDelay(delay).color)}>
+                      {isUpcoming && 'Expected · '}
+                      {delay > 0 ? `${delay} min late` : 'On time'}
                     </div>
                   )}
                 </div>

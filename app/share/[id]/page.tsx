@@ -2,7 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Train, ShieldCheck, AlertCircle, ArrowLeft } from 'lucide-react';
+import { useParams } from 'next/navigation';
+import { ShieldCheck, AlertCircle, ArrowLeft } from 'lucide-react';
 import { useLiveJourney } from '@/hooks/useLiveJourney';
 import { JourneyCard } from '@/components/journey/JourneyCard';
 import { Timeline } from '@/components/journey/Timeline';
@@ -15,8 +16,9 @@ const MapView = dynamic(() => import('@/features/maps/MapView'), {
   loading: () => <Skeleton className="h-[400px] w-full rounded-3xl" />,
 });
 
-export default function ShareJourneyPage({ params }: { params: { id: string } }) {
-  const { data: journey, isLoading, isError, error } = useLiveJourney(params.id);
+export default function ShareJourneyPage() {
+  const { id } = useParams<{ id: string }>();
+  const { data: journey, isLoading, isError, error, refetch } = useLiveJourney(id);
 
   if (isLoading) {
     return (
@@ -28,9 +30,6 @@ export default function ShareJourneyPage({ params }: { params: { id: string } })
   }
 
   if (isError || !journey) {
-    const errMsg = (error as Error)?.message || '';
-    const isQuota = errMsg.includes('QUOTA_EXCEEDED') || errMsg.includes('TOO_MANY_REQUESTS');
-
     return (
       <div className="py-12 max-w-xl mx-auto space-y-4">
         <Link
@@ -40,13 +39,9 @@ export default function ShareJourneyPage({ params }: { params: { id: string } })
           <ArrowLeft className="h-4 w-4" /> Back to Search
         </Link>
         <ErrorCard
-          title={isQuota ? 'API Quota Reached' : 'Live Data Unavailable'}
-          message={
-            isQuota
-              ? 'The tracking API quota has been exhausted. Please try again later.'
-              : `Could not load live data for train #${params.id}.`
-          }
-          onRetry={() => window.location.reload()}
+          title="Live data unavailable"
+          message={error?.message ?? `Could not load train ${id}.`}
+          onRetry={() => refetch()}
         />
       </div>
     );
@@ -58,7 +53,7 @@ export default function ShareJourneyPage({ params }: { params: { id: string } })
       <div className="glass-panel flex items-center justify-between rounded-2xl px-6 py-3 border border-rail-blue/30">
         <div className="flex items-center gap-2 text-xs font-semibold text-rail-blue">
           <ShieldCheck className="h-4 w-4" />
-          <span>Public Shared Live Journey Stream</span>
+          <span>Shared train status</span>
         </div>
         <Link
           href="/"
@@ -73,7 +68,7 @@ export default function ShareJourneyPage({ params }: { params: { id: string } })
         <div className="glass-panel flex items-center gap-3 rounded-2xl p-4 border border-orange-500/20">
           <AlertCircle className="h-5 w-5 text-orange-500 flex-shrink-0" />
           <p className="text-sm text-slate-700 dark:text-slate-200">
-            Live tracking unavailable — showing estimated position based on schedule.
+            Live data is unavailable right now. Only the route and end stations are shown.
           </p>
         </div>
       )}

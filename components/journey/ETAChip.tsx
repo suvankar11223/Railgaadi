@@ -15,8 +15,8 @@ export function ETAChip({ eta, className }: ETAChipProps) {
         className
       )}
     >
-      <Navigation className="h-3.5 w-3.5 text-rail-blue animate-pulse" />
-      <span>ETA: {eta}</span>
+      <Navigation className="h-3.5 w-3.5 text-rail-blue" />
+      <span>Next stop: {eta}</span>
     </div>
   );
 }

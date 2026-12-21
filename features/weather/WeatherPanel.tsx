@@ -1,81 +1,44 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { CloudSun } from 'lucide-react';
-import { LiveJourney } from '@/types/train';
+import { useI18n } from '@/lib/i18n';
+import { weatherQuery } from '@/hooks/useWeather';
+import type { LiveJourney, Station } from '@/types/train';
 import { WeatherCard } from './WeatherCard';
-import { WeatherData } from '@/lib/openweather';
 
-interface WeatherPanelProps {
-  journey: LiveJourney;
-}
+export function WeatherPanel({ journey }: { journey: LiveJourney }) {
+  const { t } = useI18n();
+  const last = journey.stations[journey.stations.length - 1];
+  const here = journey.currentStation ?? journey.previousStation;
 
-export function WeatherPanel({ journey }: WeatherPanelProps) {
-  const [weatherData, setWeatherData] = useState<{
-    current?: WeatherData;
-    next?: WeatherData;
-    dest?: WeatherData;
-  }>({});
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function loadWeather() {
-      setLoading(true);
-      try {
-        const currSt = journey.currentStation || journey.previousStation || journey.stations[0];
-        const nextSt = journey.nextStation || journey.stations[journey.stations.length - 1];
-        const destSt = journey.stations[journey.stations.length - 1];
-
-        const [currRes, nextRes, destRes] = await Promise.all([
-          fetch(`/api/weather?lat=${currSt.lat}&lng=${currSt.lng}&name=${encodeURIComponent(currSt.name)}&code=${currSt.code}`),
-          fetch(`/api/weather?lat=${nextSt.lat}&lng=${nextSt.lng}&name=${encodeURIComponent(nextSt.name)}&code=${nextSt.code}`),
-          fetch(`/api/weather?lat=${destSt.lat}&lng=${destSt.lng}&name=${encodeURIComponent(destSt.name)}&code=${destSt.code}`),
-        ]);
-
-        const [currJson, nextJson, destJson] = await Promise.all([
-          currRes.json(),
-          nextRes.json(),
-          destRes.json(),
-        ]);
-
-        setWeatherData({
-          current: currJson.data,
-          next: nextJson.data,
-          dest: destJson.data,
-        });
-      } catch (e) {
-        console.warn('Weather panel loading failed', e);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadWeather();
-  }, [journey.currentStation?.code, journey.previousStation?.code]);
-
-  if (loading || !weatherData.current) {
-    return (
-      <div className="glass-panel rounded-3xl p-6 text-center text-xs text-slate-400">
-        Loading live OpenWeather intelligence...
-      </div>
-    );
-  }
+  const places: { label: string; station: Station | undefined }[] = [
+    { label: here ? 'Current / last station' : 'Origin', station: here ?? journey.stations[0] },
+    { label: 'Next station', station: journey.nextStation },
+    { label: 'Destination', station: last },
+  ];
+  const seen = new Set<string>();
+  const shown = places.flatMap(({ label, station }) => {
+    if (!station || seen.has(station.code)) return [];
+    seen.add(station.code);
+    return [{ label, station }];
+  });
+  const results = useQueries({ queries: shown.map(({ station }) => weatherQuery(station)) });
 
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 font-bold text-lg text-slate-900 dark:text-white">
         <CloudSun className="h-5 w-5 text-amber-500" />
-        <span>Smart Travel Companion Weather</span>
+        <span>{t('weather.title')}</span>
       </div>
-
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {weatherData.current && (
-          <WeatherCard label="Current Station Weather" weather={weatherData.current} />
-        )}
-        {weatherData.next && (
-          <WeatherCard label="Next Station Weather" weather={weatherData.next} />
-        )}
-        {weatherData.dest && (
-          <WeatherCard label="Destination Weather" weather={weatherData.dest} />
+        {shown.map(({ label, station }, i) =>
+          results[i].isLoading ? (
+            <div key={station.code} className="glass-panel rounded-2xl p-5 text-xs text-slate-500 dark:text-slate-400">Loading weather…</div>
+          ) : (
+            <WeatherCard key={station.code} label={label} stationName={station.name} stationCode={station.code} weather={results[i].data ?? null} />
+          ),
         )}
       </div>
     </div>

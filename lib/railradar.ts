@@ -1,260 +1,169 @@
-import { SearchResult, LiveJourney, Station, DataFreshness, PositionSource } from '@/types/train';
+import 'server-only';
 import { env } from '@/config/env';
-import { searchLocalTrains, getTrainByNumber, TrainEntry } from '@/lib/trains-db';
+import type { DataFreshness, JourneyStatus, LiveJourney, Station } from '@/types/train';
+import { pointAlong, type LngLat } from './geo';
+import { getStationCoords } from './trains-db';
 
-const RR_BASE = 'https://api.railradar.in/v1';
-
-function rrHeaders() {
-  return {
-    Authorization: `Bearer ${env.RAILRADAR_API_KEY}`,
-    'Content-Type': 'application/json',
-  };
-}
-
-function extractErrorMessage(json: any): string {
-  if (!json) return 'Unknown error';
-  if (json.error?.message) return `${json.error.code}: ${json.error.message}`;
-  if (typeof json.error === 'string') return json.error;
-  if (json.message) return json.message;
-  return 'Unknown API error';
-}
-
-/**
- * Fetch wrapper with an 8-second timeout to prevent Node undici connect timeouts.
- */
-async function rrFetch(url: string, options?: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-  try {
-    const res = await fetch(url, {
-      ...options,
-      signal: controller.signal,
-      headers: { ...rrHeaders(), ...(options?.headers || {}) },
-    });
-    return res;
-  } finally {
-    clearTimeout(timeoutId);
+export class QuotaExceededError extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super('RailRadar request limit reached');
   }
 }
-
-// ─── Type helpers for RailRadar raw API shapes ─────────────────────────────
 
 interface RRStation {
   code: string;
   name: string;
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
 }
 
-interface RRTrainDetail {
-  number: string;
-  name: string;
-  type: string;
-  category: string;
-  source: RRStation;
-  destination: RRStation;
-  runDays: string[];
-  distance: number;
-  duration: number;
-  avgSpeed: number;
-}
-
-interface RRRouteStop {
-  sequence: number;
-  station?: RRStation;
-  stationCode?: string;
+interface RRStop {
+  stationCode: string;
   stationName?: string;
-  isHalt: boolean;
+  isHalt?: boolean;
+  lat?: number;
+  lng?: number;
   platform?: string;
-  arrival?: string;
-  departure?: string;
   scheduledArrival?: string;
   scheduledDeparture?: string;
   actualArrival?: string;
   actualDeparture?: string;
   delayArrival?: number;
   delayDeparture?: number;
-  distance: number;
+  distance?: number;
   status?: string;
 }
 
-interface RRLiveResponse {
+/** The parts of the live response this app uses. See https://railradar.in/docs/live-train-status */
+export interface RRLive {
   trainNumber: string;
   trainName: string;
-  startDate: string;
-  lastUpdatedAt: string;
+  lastUpdatedAt?: string;
   status: string;
-  train: RRTrainDetail;
-  isLive: boolean;
-  trackingMode: string;
+  train: { source: RRStation; destination: RRStation; distance?: number; avgSpeed?: number };
   currentLocation?: {
-    stationCode: string;
-    sequence: number;
-    status: string;
-    isHalt: boolean;
-    isActualPosition: boolean;
+    stationCode?: string;
+    stationName?: string;
+    status?: string;
     lat?: number;
     lng?: number;
+    distanceFromOriginKm?: number;
+    speedKmh?: number;
   };
-  nextHalt?: {
-    stationCode: string;
-    stationName: string;
-    sequence: number;
-    distance: number;
-  };
-  delayMinutes: number;
-  route: RRRouteStop[];
+  delayMinutes?: number;
+  route: RRStop[];
+  exceptions?: unknown[];
 }
 
-function normaliseStatus(status: string): LiveJourney['status'] {
-  switch (status) {
-    case 'running': return 'running';
-    case 'not-started': return 'not_started';
-    case 'completed': return 'completed';
-    case 'cancelled': return 'cancelled';
-    default: return 'running';
-  }
+const NO_TIME = '--:--';
+
+function toClock(value?: string): string | undefined {
+  if (!value) return undefined;
+  if (!value.includes('T')) return value;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
 }
 
-function normaliseRouteStop(stop: RRRouteStop, stationMap: Map<string, RRStation>): Station {
-  const stCode = stop.stationCode || stop.station?.code || '';
-  const stInfo = stationMap.get(stCode) || stop.station;
+/** Adds minutes to an HH:MM time, wrapping past midnight. */
+export function addMinutes(clock: string, minutes: number): string {
+  const match = /^(\d{1,2}):(\d{2})/.exec(clock);
+  if (!match) return clock;
+  const total = (((Number(match[1]) * 60 + Number(match[2]) + minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
 
-  const parseTime = (val?: string): string | undefined => {
-    if (!val) return undefined;
-    if (val.includes('T')) {
-      return new Date(val).toLocaleTimeString('en-IN', {
-        hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata',
-      });
-    }
-    return val;
-  };
-
-  let stStatus: Station['status'] = 'upcoming';
-  const raw = (stop.status || '').toLowerCase();
-  if (raw === 'departed' || raw === 'passed' || raw === 'arrived') stStatus = 'passed';
-  else if (raw === 'at-station') stStatus = 'current';
-  else stStatus = 'upcoming';
-
+function toStation(stop: RRStop, ends: Map<string, RRStation>): Station {
+  const coords = stop.lat && stop.lng ? stop : (getStationCoords(stop.stationCode) ?? ends.get(stop.stationCode));
+  const raw = (stop.status ?? '').toLowerCase();
   return {
-    code: stCode,
-    name: stop.stationName || stop.station?.name || stCode,
-    lat: stInfo?.lat ?? 0,
-    lng: stInfo?.lng ?? 0,
-    scheduledArrival: parseTime(stop.scheduledArrival || stop.arrival) || '--:--',
-    scheduledDeparture: parseTime(stop.scheduledDeparture || stop.departure) || '--:--',
-    actualArrival: parseTime(stop.actualArrival) || undefined,
-    actualDeparture: parseTime(stop.actualDeparture) || undefined,
-    delayMinutes: stop.delayArrival ?? stop.delayDeparture ?? 0,
+    code: stop.stationCode,
+    name: stop.stationName || stop.stationCode,
+    lat: coords?.lat || 0,
+    lng: coords?.lng || 0,
+    scheduledArrival: toClock(stop.scheduledArrival) || NO_TIME,
+    scheduledDeparture: toClock(stop.scheduledDeparture) || NO_TIME,
+    actualArrival: toClock(stop.actualArrival),
+    actualDeparture: toClock(stop.actualDeparture),
+    delayMinutes: stop.delayArrival ?? stop.delayDeparture ?? null,
     distanceKm: Math.round(stop.distance || 0),
-    status: stStatus,
+    status: raw === 'at-station' ? 'current' : ['departed', 'passed', 'arrived'].includes(raw) ? 'passed' : 'upcoming',
     platform: stop.platform,
   };
 }
 
-function interpolatePolyline(coords: [number, number][], pct: number): [number, number] {
-  if (!coords || coords.length === 0) return [77.2194, 28.643];
-  if (coords.length === 1 || pct <= 0) return coords[0];
-  if (pct >= 100) return coords[coords.length - 1];
-
-  const distances: number[] = [0];
-  let totalDist = 0;
-  for (let i = 1; i < coords.length; i++) {
-    const [lng1, lat1] = coords[i - 1];
-    const [lng2, lat2] = coords[i];
-    const dx = lng2 - lng1;
-    const dy = lat2 - lat1;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    totalDist += dist;
-    distances.push(totalDist);
+function toStatus(status: string, delay: number): JourneyStatus {
+  switch (status) {
+    case 'running':
+      return delay > 5 ? 'delayed' : 'running';
+    case 'not-started':
+      return 'not_started';
+    case 'completed':
+      return 'completed';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return 'unknown';
   }
-
-  if (totalDist === 0) return coords[0];
-
-  const targetDist = (pct / 100) * totalDist;
-  for (let i = 1; i < coords.length; i++) {
-    if (distances[i] >= targetDist) {
-      const segStartDist = distances[i - 1];
-      const segLen = distances[i] - segStartDist;
-      const t = segLen > 0 ? (targetDist - segStartDist) / segLen : 0;
-      const [lng1, lat1] = coords[i - 1];
-      const [lng2, lat2] = coords[i];
-      return [lng1 + t * (lng2 - lng1), lat1 + t * (lat2 - lat1)];
-    }
-  }
-  return coords[coords.length - 1];
 }
 
-function normaliseLiveResponse(raw: RRLiveResponse, routeGeo?: [number, number][]): LiveJourney {
-  const train = raw.train;
+export function freshnessOf(updatedAt: string | undefined, now = Date.now()): DataFreshness {
+  const age = updatedAt ? now - new Date(updatedAt).getTime() : NaN;
+  if (Number.isNaN(age)) return 'estimated';
+  if (age < 2 * 60_000) return 'live';
+  if (age < 10 * 60_000) return 'recent';
+  if (age < 30 * 60_000) return 'estimated';
+  return 'stale';
+}
 
-  const stationMap = new Map<string, RRStation>();
-  if (train.source) stationMap.set(train.source.code, train.source);
-  if (train.destination) stationMap.set(train.destination.code, train.destination);
+export function toJourney(raw: RRLive, routeGeometry?: LngLat[]): LiveJourney {
+  const { train, currentLocation: here } = raw;
+  const ends = new Map([train.source, train.destination].map((s) => [s.code, s]));
+  // The request asks for halts only. Filter again so passing stations never look like stops.
+  const halts = raw.route.filter((s) => s.stationCode && s.isHalt !== false);
+  const totalDistanceKm = Math.round(train.distance || halts[halts.length - 1]?.distance || 0);
+  const percentAt = (km: number) => (totalDistanceKm > 0 ? Math.min(100, Math.max(0, (km / totalDistanceKm) * 100)) : 0);
 
-  const relevantStops = raw.route.filter((s) => s.isHalt || s.stationCode || s.station?.code);
-  const totalDistanceKm = train.distance || Math.round(relevantStops[relevantStops.length - 1]?.distance || 0);
-
-  const stations = relevantStops.map((s) => {
-    const st = normaliseRouteStop(s, stationMap);
-    // If station coordinates are missing, interpolate along routeGeo
-    if ((!st.lat || !st.lng) && routeGeo && routeGeo.length >= 2 && totalDistanceKm > 0) {
-      const pct = Math.min(100, Math.max(0, (st.distanceKm / totalDistanceKm) * 100));
-      const [lng, lat] = interpolatePolyline(routeGeo, pct);
-      st.lat = lat;
-      st.lng = lng;
+  const stations = halts.map((stop) => {
+    const station = toStation(stop, ends);
+    if ((!station.lat || !station.lng) && routeGeometry) {
+      const point = pointAlong(routeGeometry, percentAt(station.distanceKm));
+      if (point) [station.lng, station.lat] = point;
     }
-    return st;
+    return station;
   });
+  const line = routeGeometry ?? stations.flatMap((s): LngLat[] => (s.lat && s.lng ? [[s.lng, s.lat]] : []));
 
   const currentStation = stations.find((s) => s.status === 'current');
-  const previousStation = [...stations].reverse().find((s) => s.status === 'passed');
+  const previousStation = stations.findLast((s) => s.status === 'passed');
   const nextStation = stations.find((s) => s.status === 'upcoming');
+  const delayMinutes = Math.max(0, raw.delayMinutes ?? 0);
+  const status = toStatus(raw.status, delayMinutes);
+  const active = status === 'running' || status === 'delayed';
 
-  const coveredKm = currentStation?.distanceKm || previousStation?.distanceKm || 0;
-  const remainingKm = Math.max(0, totalDistanceKm - coveredKm);
-  const completion = totalDistanceKm > 0 ? Math.min(100, (coveredKm / totalDistanceKm) * 100) : 0;
+  const lastHalt = currentStation ?? previousStation;
+  const coveredKm =
+    status === 'completed' ? totalDistanceKm : status === 'not_started' ? 0 : Math.round(here?.distanceFromOriginKm ?? lastHalt?.distanceKm ?? 0);
 
-  // Determine train position
-  let trainLat = raw.currentLocation?.lat;
-  let trainLng = raw.currentLocation?.lng;
-
-  if (!trainLat || !trainLng) {
-    const posStation = currentStation || previousStation;
-    if (posStation && posStation.lat && posStation.lng) {
-      trainLat = posStation.lat;
-      trainLng = posStation.lng;
-    } else if (routeGeo && routeGeo.length >= 2) {
-      const [lng, lat] = interpolatePolyline(routeGeo, completion);
-      trainLng = lng;
-      trainLat = lat;
-    } else {
-      trainLat = train.source.lat;
-      trainLng = train.source.lng;
-    }
+  let position = { lat: 0, lng: 0 };
+  let positionSource: LiveJourney['positionSource'] = 'interpolated';
+  const point = pointAlong(line, percentAt(coveredKm));
+  if (here?.lat && here.lng) {
+    position = { lat: here.lat, lng: here.lng };
+    positionSource = 'gps';
+  } else if (currentStation?.lat) {
+    position = { lat: currentStation.lat, lng: currentStation.lng };
+    positionSource = 'station';
+  } else if (point) {
+    position = { lng: point[0], lat: point[1] };
   }
 
-  const currentLocation: LiveJourney['currentLocation'] = {
-    lat: trainLat,
-    lng: trainLng,
-    heading: 45,
-    speedKmh: Math.round(train.avgSpeed || 80),
-    isMoving: raw.status === 'running',
-  };
-
-  const nextHaltStation = nextStation;
-  const etaStr = nextHaltStation?.scheduledArrival
-    ? `${nextHaltStation.name} at ${nextHaltStation.scheduledArrival}`
-    : 'Calculating...';
-
-  const now = Date.now();
-  let ageMs = now - new Date(raw.lastUpdatedAt || now).getTime();
-  if (ageMs < 0) ageMs = 0;
-  const dataFreshness: DataFreshness =
-    ageMs < 30_000 ? 'live' :
-    ageMs < 5 * 60_000 ? 'recent' :
-    ageMs < 15 * 60_000 ? 'estimated' : 'stale';
+  let ETA = 'Not available';
+  if (nextStation && (active || status === 'not_started')) {
+    const { name, actualArrival, scheduledArrival, delayMinutes: own } = nextStation;
+    const arrival = actualArrival ?? (scheduledArrival === NO_TIME ? null : addMinutes(scheduledArrival, own ?? delayMinutes));
+    ETA = arrival ? `${name} at ${arrival}` : name;
+  }
 
   return {
     trainId: raw.trainNumber,
@@ -262,188 +171,52 @@ function normaliseLiveResponse(raw: RRLiveResponse, routeGeo?: [number, number][
     name: raw.trainName,
     origin: { code: train.source.code, name: train.source.name },
     destination: { code: train.destination.code, name: train.destination.name },
-    currentLocation,
-    status: normaliseStatus(raw.status),
-    delayMinutes: raw.delayMinutes || 0,
-    speedKmh: currentLocation.speedKmh,
+    currentLocation: position,
+    status,
+    delayMinutes,
+    speedKmh: active && typeof here?.speedKmh === 'number' ? Math.round(here.speedKmh) : null,
+    averageSpeedKmh: train.avgSpeed ? Math.round(train.avgSpeed) : null,
+    lastSeenAt: active ? (here?.stationName ?? lastHalt?.name) : lastHalt?.name,
+    hasExceptions: Boolean(raw.exceptions?.length),
     distanceCoveredKm: coveredKm,
-    remainingDistanceKm: remainingKm,
+    remainingDistanceKm: Math.max(0, totalDistanceKm - coveredKm),
     totalDistanceKm,
-    completionPercentage: Math.round(completion * 10) / 10,
+    completionPercentage: Math.round(percentAt(coveredKm) * 10) / 10,
     lastUpdated: raw.lastUpdatedAt || new Date().toISOString(),
-    ETA: etaStr,
+    ETA,
     previousStation,
     currentStation,
     nextStation,
     stations,
-    routeGeometry: routeGeo,
-    dataFreshness,
-    positionSource: raw.currentLocation?.isActualPosition ? 'gps'
-      : trainLat && trainLng ? 'interpolated' : 'station',
-    lastActualUpdate: new Date().toISOString(),
+    routeGeometry: line.length > 1 ? line : undefined,
+    dataFreshness: freshnessOf(raw.lastUpdatedAt),
+    positionSource,
     isFallback: false,
   };
 }
 
-async function fetchRouteGeometry(trainNumber: string): Promise<[number, number][] | undefined> {
-  try {
-    const res = await rrFetch(`${RR_BASE}/trains/${trainNumber}/route`, {
-      next: { revalidate: 86400 },
-    } as any);
-    if (!res.ok) return undefined;
-    const json = await res.json();
-    if (!json.success) return undefined;
-    const coords: [number, number][] | undefined = json?.data?.geojson?.geometry?.coordinates;
-    if (coords && coords.length > 200) {
-      const step = Math.ceil(coords.length / 200);
-      return coords.filter((_, i) => i % step === 0);
-    }
-    return coords;
-  } catch {
-    return undefined;
+/**
+ * One request per call. `data` is null when RailRadar has nothing for this train.
+ * `remaining` is the number of requests left this month, when the plan has a cap.
+ */
+export async function fetchLive(trainNumber: string): Promise<{ data: RRLive | null; remaining: number | null }> {
+  const res = await fetch(`${env.RAILRADAR_BASE_URL}/trains/${trainNumber}/live?haltsOnly=true&includeCoordinates=true`, {
+    headers: { Authorization: `Bearer ${env.RAILRADAR_API_KEY}`, 'Accept-Language': 'en' },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
+  });
+  const left = res.headers.get('x-ratelimit-remaining-month');
+  const remaining = left === null || Number.isNaN(Number(left)) ? null : Number(left);
+
+  // Out of requests for the month: check again in 6 hours. Otherwise it is the per-minute limit.
+  if (res.status === 429) throw new QuotaExceededError(remaining === 0 ? 6 * 3600 : 60);
+  if (res.status === 404) return { data: null, remaining };
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`RailRadar responded ${res.status} ${json?.error?.code ?? ''}`.trim());
+
+  const data = json?.data;
+  if (!json?.success || !data?.train?.source || !data.train.destination || !Array.isArray(data.route)) {
+    throw new Error('Unexpected RailRadar response');
   }
-}
-
-// ─── Fallback Journey Generator ──────────────────────────────────────────
-
-function generateFallbackJourney(trainNumber: string): LiveJourney | null {
-  const train = getTrainByNumber(trainNumber);
-  if (!train) return null;
-
-  const stations: Station[] = [
-    {
-      code: train.fc,
-      name: train.f,
-      lat: 0,
-      lng: 0,
-      scheduledArrival: '--:--',
-      scheduledDeparture: '--:--',
-      delayMinutes: 0,
-      distanceKm: 0,
-      status: 'passed',
-    },
-    {
-      code: train.tc,
-      name: train.t,
-      lat: 0,
-      lng: 0,
-      scheduledArrival: '--:--',
-      scheduledDeparture: '--:--',
-      delayMinutes: 0,
-      distanceKm: 0,
-      status: 'upcoming',
-    },
-  ];
-
-  return {
-    trainId: train.n,
-    number: train.n,
-    name: train.nm,
-    origin: { code: train.fc, name: train.f },
-    destination: { code: train.tc, name: train.t },
-    currentLocation: {
-      lat: 0,
-      lng: 0,
-      heading: 0,
-      speedKmh: 0,
-      isMoving: false,
-    },
-    status: 'not_started',
-    delayMinutes: 0,
-    speedKmh: 0,
-    distanceCoveredKm: 0,
-    remainingDistanceKm: 0,
-    totalDistanceKm: 0,
-    completionPercentage: 0,
-    lastUpdated: new Date().toISOString(),
-    ETA: 'Unavailable',
-    stations,
-    dataFreshness: 'fallback',
-    positionSource: 'fallback',
-    lastActualUpdate: new Date().toISOString(),
-    isFallback: true,
-  };
-}
-
-// ─── Public API ────────────────────────────────────────────────────────────
-
-export async function searchTrains(query: string): Promise<SearchResult[]> {
-  const q = query.trim();
-  if (!q) {
-    return searchLocalTrains('').map((t) => ({
-      id: t.n,
-      number: t.n,
-      name: t.nm,
-      origin: { code: t.fc, name: t.f },
-      destination: { code: t.tc, name: t.t },
-    }));
-  }
-
-  try {
-    const res = await rrFetch(`${RR_BASE}/lookup/trains?q=${encodeURIComponent(q)}`);
-    if (!res.ok) {
-      const json = await res.json().catch(() => ({}));
-      throw new Error(extractErrorMessage(json) || `Lookup failed: ${res.status}`);
-    }
-
-    const json = await res.json();
-    if (!json.success) throw new Error(extractErrorMessage(json));
-
-    const data: Record<string, string> = json?.data || {};
-    return Object.entries(data)
-      .slice(0, 15)
-      .map(([number, name]) => ({
-        id: number,
-        number,
-        name,
-        origin: { code: '', name: '' },
-        destination: { code: '', name: '' },
-      }));
-  } catch (err) {
-    console.warn('RailRadar lookup API fetch failed, using local DB fallback');
-    return searchLocalTrains(q).map((t) => ({
-      id: t.n,
-      number: t.n,
-      name: t.nm,
-      origin: { code: t.fc, name: t.f },
-      destination: { code: t.tc, name: t.t },
-    }));
-  }
-}
-
-export async function getLiveJourney(trainNumber: string): Promise<LiveJourney | null> {
-  try {
-    const [liveRes, routeGeo] = await Promise.all([
-      rrFetch(`${RR_BASE}/trains/${trainNumber}/live`, { cache: 'no-store' } as any),
-      fetchRouteGeometry(trainNumber),
-    ]);
-
-    const json = await liveRes.json().catch(() => null);
-
-    if (!liveRes.ok) {
-      if (liveRes.status === 404) return null;
-      const msg = extractErrorMessage(json);
-      if (liveRes.status === 429 || json?.error?.code === 'TOO_MANY_REQUESTS') {
-        throw new Error(`QUOTA_EXCEEDED: ${msg}`);
-      }
-      throw new Error(`RailRadar API error (${liveRes.status}): ${msg}`);
-    }
-
-    if (!json?.success || !json?.data) {
-      const msg = extractErrorMessage(json);
-      if (json?.error?.code === 'TOO_MANY_REQUESTS') {
-        throw new Error(`QUOTA_EXCEEDED: ${msg}`);
-      }
-      return null;
-    }
-
-    return normaliseLiveResponse(json.data as RRLiveResponse, routeGeo);
-  } catch (err: any) {
-    if (err?.message?.includes('QUOTA_EXCEEDED')) {
-      throw err;
-    }
-    console.warn(`[getLiveJourney] RailRadar API network error for train ${trainNumber}:`, err.message);
-    // Return generated fallback journey if server can't reach RailRadar API
-    return generateFallbackJourney(trainNumber);
-  }
+  return { data, remaining };
 }

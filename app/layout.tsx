@@ -1,20 +1,19 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
 import { Suspense } from 'react';
+import '@fontsource-variable/inter';
 import '@/styles/globals.css';
 import QueryProvider from '@/providers/query-provider';
 import { I18nProvider } from '@/lib/i18n';
 import { Navbar } from '@/components/layout/Navbar';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
+import { ServiceWorker } from '@/components/ServiceWorker';
 import { Skeleton } from '@/components/ui/Skeleton';
-
-const inter = Inter({ subsets: ['latin'], display: 'swap' });
 
 export const metadata: Metadata = {
   title: 'RailGaadi — Live Indian Train Tracker',
   description:
-    'Experience train tracking redefined. Real-time Indian Railways tracking with interactive vector maps, delay analytics, weather intelligence, and terrain insights.',
+    'Search Indian trains and see their position, delay, weather and route on a map.',
   keywords: ['train tracking', 'RailGaadi', 'live train status', 'Indian Railways', 'train map', 'IRCTC train'],
   authors: [{ name: 'RailGaadi' }],
   manifest: '/manifest.json',
@@ -25,7 +24,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: 'RailGaadi — Live Indian Train Tracker',
-    description: 'Real-time train tracking with interactive maps and delay analytics.',
+    description: 'See where an Indian train is, how late it is, and the weather along its route.',
     type: 'website',
     locale: 'en_IN',
   },
@@ -36,24 +35,22 @@ export const viewport: Viewport = {
   colorScheme: 'dark light',
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full" suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://api.railradar.in" />
         <link rel="preconnect" href="https://api.maptiler.com" />
-        <link rel="preconnect" href="https://api.openweathermap.org" />
         <link rel="preconnect" href="https://a.basemaps.cartocdn.com" />
       </head>
       <body
-        className={`${inter.className} min-h-full flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100`}
+        className={`min-h-full flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100`}
       >
         <QueryProvider>
           <I18nProvider>
             <OfflineIndicator />
+            <ServiceWorker />
             <Navbar />
             <Suspense fallback={
               <div className="flex-1 px-4 py-6 max-w-7xl mx-auto w-full pb-24 md:pb-6 space-y-6">

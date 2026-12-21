@@ -1,16 +1,19 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { ArrowLeft, Share2, Check, MapPin, CloudSun, Mountain, AlertCircle } from 'lucide-react';
 import { useLiveJourney } from '@/hooks/useLiveJourney';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ArrivalCard } from '@/components/journey/ArrivalCard';
 import { ErrorCard } from '@/components/ui/ErrorCard';
 import { FavoriteButton } from '@/features/favorites/FavoriteButton';
-import { NotificationToggle } from '@/components/notifications/NotificationToggle';
 import { useStaticTrain } from '@/hooks/useStaticTrain';
-import { WeatherData } from '@/lib/openweather';
+import { ApiError } from '@/lib/client-api';
+import { shareLink } from '@/utils/share';
 import { cn } from '@/utils/cn';
+import type { JourneyStatus } from '@/types/train';
 import dynamic from 'next/dynamic';
 
 const JourneyCard = dynamic(() => import('@/components/journey/JourneyCard').then((m) => m.JourneyCard), {
@@ -52,35 +55,28 @@ const AnalyticsDashboard = dynamic(
   }
 );
 
-const TerrainPanel = dynamic(() => import('@/features/terrain/TerrainPanel').then((m) => m.TerrainPanel), {
-  loading: () => <Skeleton className="h-80 w-full rounded-3xl" />,
-});
-
-const PredictionCard = dynamic(() => import('@/components/journey/PredictionCard').then((m) => m.PredictionCard), {
-  loading: () => <Skeleton className="h-24 w-full rounded-2xl" />,
-});
-
 const SafetyPanel = dynamic(() => import('@/components/safety/SafetyPanel').then((m) => m.SafetyPanel), {
   loading: () => <Skeleton className="h-20 w-full rounded-2xl" />,
 });
 
-const StationInfo = dynamic(() => import('@/components/station/StationInfo').then((m) => m.StationInfo), {
-  loading: () => <Skeleton className="h-28 w-full rounded-2xl" />,
-});
-
 const TABS = [
-  { id: 'map', label: 'Live Map', icon: MapPin },
+  { id: 'map', label: 'Map', icon: MapPin },
   { id: 'weather', label: 'Weather', icon: CloudSun },
-  { id: 'analytics', label: 'Terrain & Analytics', icon: Mountain },
+  { id: 'analytics', label: 'Route & Delays', icon: Mountain },
 ] as const;
 
 type TabId = typeof TABS[number]['id'];
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; dot: string }> = {
+const STATUS_CONFIG: Record<JourneyStatus, { label: string; color: string; dot: string }> = {
   running: {
     label: 'Running',
     color: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-400',
     dot: 'bg-emerald-500 animate-pulse',
+  },
+  unknown: {
+    label: 'No live data',
+    color: 'bg-slate-500/15 text-slate-600 border-slate-500/30 dark:text-slate-300',
+    dot: 'bg-slate-400',
   },
   not_started: {
     label: 'Not Started',
@@ -109,40 +105,20 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; dot: string 
   },
 };
 
-export default function TrainJourneyPage({ params }: { params: { id: string } }) {
-  const trainId = params.id;
+export default function TrainJourneyPage() {
+  const { id: trainId } = useParams<{ id: string }>();
   const staticData = useStaticTrain(trainId);
   const { data: liveData, isLoading, isError, error, refetch, isRefetching } = useLiveJourney(trainId);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>('map');
-  const [predictionWeather, setPredictionWeather] = useState<WeatherData | null>(null);
 
   // Use live data if available, otherwise show static data immediately
   const journey = liveData || staticData;
 
-  // Fetch weather for prediction (current station only)
-  useEffect(() => {
-    const st = journey?.currentStation || journey?.previousStation;
-    if (!st || !st.lat || !st.lng) return;
-    fetch(`/api/weather?lat=${st.lat}&lng=${st.lng}`)
-      .then(r => r.json())
-      .then(j => { if (j.data) setPredictionWeather(j.data); })
-      .catch(() => {});
-  }, [journey?.currentStation?.code, journey?.previousStation?.code]);
 
-  const handleShare = () => {
-    if (typeof window === 'undefined') return;
-    const shareUrl = window.location.href;
-    if (typeof navigator.share === 'function') {
-      navigator
-        .share({ title: `RailGaadi – ${journey?.name || `Train #${trainId}`}`, url: shareUrl })
-        .catch(() => {
-          navigator.clipboard.writeText(shareUrl);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        });
-    } else {
-      navigator.clipboard.writeText(shareUrl);
+  const handleShare = async () => {
+    const url = `${window.location.origin}/share/${trainId}`;
+    if (await shareLink(url, `RailGaadi – ${journey?.name ?? `Train #${trainId}`}`)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -165,55 +141,25 @@ export default function TrainJourneyPage({ params }: { params: { id: string } })
 
   // Only show error if we have NO data at all
   if (isError && !journey) {
-    const errMsg = (error as Error)?.message || '';
-    const isQuotaError = errMsg.includes('QUOTA_EXCEEDED') || errMsg.includes('TOO_MANY_REQUESTS') || errMsg.includes('Daily quota');
-    const is404 = errMsg.includes('404') || errMsg.includes('not found');
+    const status = error instanceof ApiError ? error.status : 0;
+    const notFound = status === 404 || status === 400;
 
     return (
       <div className="py-12 max-w-xl mx-auto space-y-4">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-rail-blue transition-colors"
-        >
+        <Link href="/" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-rail-blue dark:text-slate-300">
           <ArrowLeft className="h-4 w-4" /> Back to Search
         </Link>
-
-        {isQuotaError ? (
-          <div className="glass-panel rounded-3xl p-8 text-center space-y-4 border border-amber-500/20">
-            <div className="text-4xl">⏳</div>
-            <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">API Quota Reached</h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-              The RailRadar free tier allows <strong>50 requests/day</strong>. Today's quota has been exhausted.
-              Live tracking will resume tomorrow, or you can upgrade your RailRadar plan.
-            </p>
-            <div className="flex items-center justify-center gap-3 flex-wrap">
-              <a
-                href="https://railradar.in/developers"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl bg-rail-blue px-4 py-2 text-xs font-semibold text-white shadow-glow hover:bg-sky-600 transition-colors"
-              >
-                Upgrade API Plan
-              </a>
-              <Link
-                href="/"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                Back to Search
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <ErrorCard
-            title={is404 ? 'Train Not Found' : 'Live Data Unavailable'}
-            message={
-              is404
-                ? `Train #${trainId} not found. Please check the train number.`
-                : `Could not load live data for train #${trainId}. The train may not be running today or the service is temporarily unavailable.`
-            }
-            onRetry={() => refetch()}
-          />
-        )}
+        <ErrorCard
+          title={notFound ? 'Train not found' : status ? 'Live data unavailable' : 'No connection'}
+          message={
+            notFound
+              ? `There is no train ${trainId}. Check the number and try again.`
+              : status
+              ? error!.message
+              : 'Check your internet connection. This train has no copy saved on this device.'
+          }
+          onRetry={() => refetch()}
+        />
       </div>
     );
   }
@@ -221,7 +167,9 @@ export default function TrainJourneyPage({ params }: { params: { id: string } })
   // If we get here, journey is guaranteed to be non-null
   if (!journey) return null;
 
-  const statusCfg = STATUS_CONFIG[journey.status] || STATUS_CONFIG.running;
+  const loadingLive = !liveData && !isError;
+
+  const statusCfg = STATUS_CONFIG[journey.status];
 
   // Build a lean SearchResult-compatible object for FavoriteButton
   const trainForFavorite = {
@@ -248,14 +196,11 @@ export default function TrainJourneyPage({ params }: { params: { id: string } })
           {/* Status badge */}
           <span className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold', statusCfg.color)}>
             <span className={cn('h-1.5 w-1.5 rounded-full', statusCfg.dot)} />
-            {statusCfg.label}
+            {loadingLive ? 'Checking…' : statusCfg.label}
           </span>
 
           {/* Favorite */}
           <FavoriteButton train={trainForFavorite} />
-
-          {/* Notifications */}
-          <NotificationToggle />
 
           {/* Share */}
           <button
@@ -276,21 +221,18 @@ export default function TrainJourneyPage({ params }: { params: { id: string } })
         <JourneyCard journey={journey} onRefresh={() => refetch()} isRefreshing={isRefetching} />
       </div>
 
-      {/* ─── Prediction Card ─── */}
-      {(journey.status === 'running' || journey.status === 'delayed' || journey.status === 'on_time') && journey.delayMinutes >= 0 && (
-        <PredictionCard journey={journey} weather={predictionWeather} />
+      <ArrivalCard journey={journey} />
+
+      {journey.hasExceptions && (
+        <div role="alert" className="glass-panel flex items-center gap-3 rounded-2xl p-4 border border-rose-500/30">
+          <AlertCircle className="h-5 w-5 text-rose-500 flex-shrink-0" />
+          <p className="text-sm text-slate-700 dark:text-slate-200">
+            This run has a cancellation, diversion or time change. Check with Indian Railways on 139 before you travel.
+          </p>
+        </div>
       )}
 
-      {/* ─── Safety Panel ─── */}
       <SafetyPanel journey={journey} />
-
-      {/* ─── Station Info ─── */}
-      {(journey.currentStation || journey.nextStation) && (
-        <StationInfo
-          stationCode={journey.currentStation?.code || journey.nextStation?.code || ''}
-          stationName={journey.currentStation?.name || journey.nextStation?.name || ''}
-        />
-      )}
 
       {/* ─── Not-Started / Cancelled Banner ─── */}
       {(journey.status === 'not_started' || journey.status === 'cancelled') && (
@@ -299,17 +241,20 @@ export default function TrainJourneyPage({ params }: { params: { id: string } })
           <p className="text-sm text-slate-700 dark:text-slate-200">
             {journey.status === 'not_started'
               ? `Train #${journey.number} hasn't departed yet. Live tracking activates once the journey begins (scheduled departure: ${journey.stations[0]?.scheduledDeparture || 'check timetable'}).`
-              : `Train #${journey.number} has been cancelled. Please check NTES for alternate arrangements.`}
+              : `Train #${journey.number} has been cancelled. Check with Indian Railways for other options.`}
           </p>
         </div>
       )}
 
       {/* ─── Fallback Data Banner ─── */}
-      {journey.isFallback && (
+      {journey.isFallback && !loadingLive && (
         <div className="glass-panel flex items-center gap-3 rounded-2xl p-4 border border-orange-500/20">
           <AlertCircle className="h-5 w-5 text-orange-500 flex-shrink-0" />
           <p className="text-sm text-slate-700 dark:text-slate-200">
-            Live tracking unavailable — showing estimated position based on schedule. Real-time GPS data will resume when the API quota resets.
+            {journey.fallbackReason === 'quota'
+              ? 'The live data limit has been reached for now. '
+              : 'Live data is unavailable for this train right now. '}
+            Only the route and end stations are shown, not where the train is.
           </p>
         </div>
       )}
@@ -340,10 +285,7 @@ export default function TrainJourneyPage({ params }: { params: { id: string } })
           {activeTab === 'map' && <MapView journey={journey} className="h-[480px] w-full" />}
           {activeTab === 'weather' && <WeatherPanel journey={journey} />}
           {activeTab === 'analytics' && (
-            <>
-              <AnalyticsDashboard journey={journey} />
-              <TerrainPanel trainId={journey.trainId} />
-            </>
+            <AnalyticsDashboard journey={journey} />
           )}
         </div>
 

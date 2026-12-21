@@ -3,8 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Target, ZoomIn, ZoomOut } from 'lucide-react';
-import { LiveJourney, DataFreshness } from '@/types/train';
+import { Target, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
+import type { DataFreshness, LiveJourney, Station } from '@/types/train';
 import { useJourneyStore } from '@/store/journey';
 import { cn } from '@/utils/cn';
 
@@ -24,35 +24,52 @@ interface MapViewProps {
   className?: string;
 }
 
-function getPolylinePoint(coords: [number, number][], pct: number): [number, number] {
-  if (!coords || coords.length === 0) return [77.2194, 28.643];
-  if (coords.length === 1 || pct <= 0) return coords[0];
-  if (pct >= 100) return coords[coords.length - 1];
+/** Popup text comes from outside services, so it is escaped before it is used as HTML. */
+const esc = (value: string | number) =>
+  String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-  const distances: number[] = [0];
-  let totalDist = 0;
-  for (let i = 1; i < coords.length; i++) {
-    const [lng1, lat1] = coords[i - 1];
-    const [lng2, lat2] = coords[i];
-    const dx = lng2 - lng1;
-    const dy = lat2 - lat1;
-    totalDist += Math.sqrt(dx * dx + dy * dy);
-    distances.push(totalDist);
-  }
+const FRESHNESS_LABEL: Record<DataFreshness, string> = {
+  live: 'Live',
+  recent: 'Updated recently',
+  estimated: 'Estimated',
+  stale: 'Old data',
+  fallback: 'No live data',
+};
 
-  if (totalDist === 0) return coords[0];
-  const targetDist = (pct / 100) * totalDist;
-  for (let i = 1; i < coords.length; i++) {
-    if (distances[i] >= targetDist) {
-      const segStartDist = distances[i - 1];
-      const segLen = distances[i] - segStartDist;
-      const t = segLen > 0 ? (targetDist - segStartDist) / segLen : 0;
-      const [lng1, lat1] = coords[i - 1];
-      const [lng2, lat2] = coords[i];
-      return [lng1 + t * (lng2 - lng1), lat1 + t * (lat2 - lat1)];
-    }
-  }
-  return coords[coords.length - 1];
+const trainPopup = (j: LiveJourney) => `
+  <div class="p-2 font-sans text-slate-900">
+    <div class="font-bold text-xs">${esc(j.name)}</div>
+    <div class="text-[11px]">#${esc(j.number)} · ${j.delayMinutes > 0 ? `${esc(j.delayMinutes)} min late` : 'On time'}</div>
+    <div class="text-[11px]">${esc(FRESHNESS_LABEL[j.dataFreshness])}${j.positionSource === 'gps' ? '' : ' · position is approximate'}</div>
+  </div>`;
+
+const stationPopup = (s: Station, hasLive: boolean) => `
+  <div class="p-2 font-sans text-slate-900">
+    <div class="font-bold text-xs">${esc(s.name)} (${esc(s.code)})</div>
+    <div class="text-[11px]">${esc(s.distanceKm)} km from origin</div>
+    ${hasLive && s.delayMinutes !== null ? `<div class="text-[11px]">${s.delayMinutes > 0 ? `${esc(s.delayMinutes)} min late` : 'On time'}</div>` : ''}
+    ${s.platform ? `<div class="text-[11px]">Platform ${esc(s.platform)}</div>` : ''}
+  </div>`;
+
+const stationDot = (s: Station) =>
+  `rounded-full border-2 border-white shadow-sm cursor-pointer ${
+    s.status === 'current' ? 'h-4 w-4 bg-sky-500 ring-4 ring-sky-500/30' : s.status === 'passed' ? 'h-2.5 w-2.5 bg-emerald-500' : 'h-2.5 w-2.5 bg-slate-400'
+  }`;
+
+function MapButton({ title, icon: Icon, active, onClick }: { title: string; icon: LucideIcon; active?: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+      className={cn(
+        'flex h-10 w-10 items-center justify-center rounded-xl shadow-md transition-all hover:scale-105',
+        active ? 'bg-rail-blue text-white' : 'glass-panel text-slate-700 dark:text-slate-200',
+      )}
+    >
+      <Icon className="h-4 w-4" />
+    </button>
+  );
 }
 
 export default function MapView({ journey, className }: MapViewProps) {
@@ -64,6 +81,9 @@ export default function MapView({ journey, className }: MapViewProps) {
 
   const followTrainMode = useJourneyStore((state) => state.followTrainMode);
   const setFollowTrainMode = useJourneyStore((state) => state.setFollowTrainMode);
+
+  const { lat, lng } = journey.currentLocation;
+  const hasPosition = !journey.isFallback && Boolean(lat && lng);
 
   // ─── Init map ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -91,10 +111,10 @@ export default function MapView({ journey, className }: MapViewProps) {
 
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
-      style: styleUrl as any,
+      style: styleUrl,
       center,
       zoom: 7,
-      pitch: 30,
+      attributionControl: false,
     });
 
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
@@ -110,6 +130,9 @@ export default function MapView({ journey, className }: MapViewProps) {
     return () => {
       map.remove();
       mapRef.current = null;
+      markerRef.current = null;
+      stationMarkersRef.current = [];
+      setMapLoaded(false);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -119,178 +142,69 @@ export default function MapView({ journey, className }: MapViewProps) {
     const map = mapRef.current;
     if (!map || !mapLoaded) return;
 
-    // Build coordinate array from routeGeometry or station coords
-    const coords: [number, number][] =
-      journey.routeGeometry ||
-      journey.stations
-        .filter((s) => s.lat && s.lng)
-        .map((s) => [s.lng, s.lat] as [number, number]);
+    const placed = journey.stations.filter((s) => s.lat && s.lng);
+    const line: [number, number][] = journey.routeGeometry ?? placed.map((s) => [s.lng, s.lat]);
 
-    if (coords.length < 2) return;
-
-    // ─ Route GeoJSON Source & Layers ─
-    const routeGeoJSON: GeoJSON.Feature<GeoJSON.LineString> = {
-      type: 'Feature',
-      properties: {},
-      geometry: { type: 'LineString', coordinates: coords },
-    };
-
-    if (map.getSource('route')) {
-      (map.getSource('route') as maplibregl.GeoJSONSource).setData(routeGeoJSON);
-    } else {
-      map.addSource('route', { type: 'geojson', data: routeGeoJSON });
-
-      // Glow / halo layer
-      map.addLayer({
-        id: 'route-glow',
-        type: 'line',
-        source: 'route',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#0284c7', 'line-width': 12, 'line-opacity': 0.2, 'line-blur': 8 },
-      });
-
-      // Main route line
-      map.addLayer({
-        id: 'route-line',
-        type: 'line',
-        source: 'route',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#38bdf8', 'line-width': 3.5 },
-      });
+    if (line.length >= 2) {
+      const route: GeoJSON.Feature<GeoJSON.LineString> = {
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'LineString', coordinates: line },
+      };
+      const source = map.getSource('route') as maplibregl.GeoJSONSource | undefined;
+      if (source) {
+        source.setData(route);
+      } else {
+        map.addSource('route', { type: 'geojson', data: route });
+        map.addLayer({
+          id: 'route-line',
+          type: 'line',
+          source: 'route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#38bdf8', 'line-width': 3.5 },
+        });
+      }
     }
 
-    // ─ Train Marker ─
-    let trainLng = journey.currentLocation?.lng;
-    let trainLat = journey.currentLocation?.lat;
+    // Stations: rebuild each time so colours and delays never go stale.
+    stationMarkersRef.current.forEach((m) => m.remove());
+    stationMarkersRef.current = placed.map((s) => {
+      const el = document.createElement('div');
+      el.innerHTML = `<div class="${stationDot(s)}"></div>`;
+      return new maplibregl.Marker({ element: el })
+        .setLngLat([s.lng, s.lat])
+        .setPopup(new maplibregl.Popup({ offset: 10, closeButton: false }).setHTML(stationPopup(s, !journey.isFallback)))
+        .addTo(map);
+    });
 
-    const isAtOrigin = trainLng === coords[0]?.[0] && trainLat === coords[0]?.[1];
-    if (!trainLng || !trainLat || (isAtOrigin && journey.completionPercentage > 2)) {
-      const [interpolatedLng, interpolatedLat] = getPolylinePoint(coords, journey.completionPercentage);
-      trainLng = interpolatedLng;
-      trainLat = interpolatedLat;
+    // Without live data the train's position is unknown, so show the whole route and no train.
+    if (!hasPosition) {
+      markerRef.current?.remove();
+      markerRef.current = null;
+      if (line.length >= 2) {
+        const bounds = line.reduce((box, point) => box.extend(point), new maplibregl.LngLatBounds(line[0], line[0]));
+        map.fitBounds(bounds, { padding: 50, duration: 0 });
+      }
+      return;
     }
 
+    const at: [number, number] = [lng, lat];
     if (!markerRef.current) {
       const el = document.createElement('div');
-      el.dataset.freshness = journey.dataFreshness;
-      el.innerHTML = `
-        <div class="relative flex items-center justify-center w-10 h-10">
-          <div class="absolute inset-0 rounded-full ${FRESHNESS_RING_COLORS[journey.dataFreshness]}/30 animate-ping train-ring"></div>
-          <div class="relative flex h-9 w-9 items-center justify-center rounded-full bg-sky-500 text-white border-2 border-white shadow-lg text-lg">
-            🚄
-          </div>
-        </div>`;
-
-      const popup = new maplibregl.Popup({ offset: 16, closeButton: false }).setHTML(`
-        <div class="p-2 font-sans">
-          <div class="font-bold text-xs">${journey.name}</div>
-          <div class="text-[11px] text-gray-500">#${journey.number}</div>
-          <div class="text-[11px] font-semibold text-sky-600 mt-0.5">
-            ${journey.speedKmh} km/h · Delay: ${journey.delayMinutes > 0 ? '+' + journey.delayMinutes + 'm' : 'On time'}
-          </div>
-          <div class="text-[10px] text-gray-400 mt-0.5 capitalize">
-            ${journey.dataFreshness === 'live' ? '🟢 Live GPS' :
-              journey.dataFreshness === 'recent' ? '🟡 Recent data' :
-              journey.dataFreshness === 'estimated' ? '🟠 Estimated' :
-              journey.dataFreshness === 'stale' ? '🔴 Stale data' :
-              '⚪ Schedule-based'}
-          </div>
-        </div>`);
-
-      markerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
-        .setLngLat([trainLng, trainLat])
-        .setPopup(popup)
+      el.innerHTML = '<div class="flex h-9 w-9 items-center justify-center rounded-full bg-sky-500 border-2 border-white shadow-lg text-lg">🚆</div>';
+      markerRef.current = new maplibregl.Marker({ element: el })
+        .setLngLat(at)
+        .setPopup(new maplibregl.Popup({ offset: 16, closeButton: false }))
         .addTo(map);
-    } else {
-      markerRef.current.setLngLat([trainLng, trainLat]);
-      // Update ring color and popup if freshness changed
-      const el = markerRef.current.getElement();
-      if (el.dataset.freshness !== journey.dataFreshness) {
-        el.dataset.freshness = journey.dataFreshness;
-        const ring = el.querySelector('.train-ring');
-        if (ring) {
-          ring.className = ring.className.replace(/bg-\w+-\d+\/30/, `${FRESHNESS_RING_COLORS[journey.dataFreshness]}/30`);
-        }
-        const freshnessText = journey.dataFreshness === 'live' ? '🟢 Live GPS' :
-          journey.dataFreshness === 'recent' ? '🟡 Recent data' :
-          journey.dataFreshness === 'estimated' ? '🟠 Estimated' :
-          journey.dataFreshness === 'stale' ? '🔴 Stale data' : '⚪ Schedule-based';
-        markerRef.current.setPopup(
-          new maplibregl.Popup({ offset: 16, closeButton: false }).setHTML(`
-            <div class="p-2 font-sans">
-              <div class="font-bold text-xs">${journey.name}</div>
-              <div class="text-[11px] text-gray-500">#${journey.number}</div>
-              <div class="text-[11px] font-semibold text-sky-600 mt-0.5">
-                ${journey.speedKmh} km/h · Delay: ${journey.delayMinutes > 0 ? '+' + journey.delayMinutes + 'm' : 'On time'}
-              </div>
-              <div class="text-[10px] text-gray-400 mt-0.5 capitalize">${freshnessText}</div>
-            </div>`)
-        );
-      }
     }
-
-    // ─ Station Markers (update positions, don't recreate) ─
-    const stationCodeMap = new Map<string, typeof journey.stations[0]>();
-    journey.stations.forEach((st) => { if (st.lat && st.lng) stationCodeMap.set(st.code, st); });
-
-    // Remove markers for stations no longer in the list
-    stationMarkersRef.current = stationMarkersRef.current.filter((m) => {
-      const code = m.getElement().dataset.stationCode;
-      if (!code || !stationCodeMap.has(code)) { m.remove(); return false; }
-      return true;
-    });
-
-    // Add or update markers
-    journey.stations.forEach((st) => {
-      if (!st.lat || !st.lng) return;
-      const existing = stationMarkersRef.current.find((m) => m.getElement().dataset.stationCode === st.code);
-
-      if (existing) {
-        // Update position only
-        existing.setLngLat([st.lng, st.lat]);
-      } else {
-        // Create new marker
-        const el = document.createElement('div');
-        el.dataset.stationCode = st.code;
-        const isPassed = st.status === 'passed';
-        const isCurrent = st.status === 'current';
-
-        el.innerHTML = `<div class="rounded-full border-2 border-white shadow-sm cursor-pointer transition-transform hover:scale-150 ${
-          isCurrent ? 'h-4 w-4 bg-sky-500 ring-4 ring-sky-500/30' : isPassed ? 'h-2.5 w-2.5 bg-emerald-500' : 'h-2.5 w-2.5 bg-slate-400'
-        }"></div>`;
-
-        const popup = new maplibregl.Popup({ offset: 10, closeButton: false }).setHTML(`
-          <div class="p-2 font-sans">
-            <div class="font-bold text-xs">${st.name} (${st.code})</div>
-            <div class="text-[11px] text-gray-500 mt-0.5">${st.distanceKm} km from origin</div>
-            <div class="text-[11px] font-semibold mt-0.5 ${st.delayMinutes > 0 ? 'text-amber-600' : 'text-emerald-600'}">
-              ${st.delayMinutes > 0 ? `+${st.delayMinutes}m delay` : 'On time'}
-            </div>
-            ${st.platform ? `<div class="text-[11px] text-gray-500">Platform ${st.platform}</div>` : ''}
-          </div>`);
-
-        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
-          .setLngLat([st.lng, st.lat])
-          .setPopup(popup)
-          .addTo(map);
-        stationMarkersRef.current.push(marker);
-      }
-    });
-
-    // ─ Camera ─
-    if (followTrainMode) {
-      map.easeTo({ center: [trainLng, trainLat], duration: 800 });
-    }
-  }, [journey, mapLoaded, followTrainMode, setFollowTrainMode]);
+    markerRef.current.setLngLat(at).getPopup()?.setHTML(trainPopup(journey));
+    if (followTrainMode) map.easeTo({ center: at, duration: 800 });
+  }, [journey, mapLoaded, followTrainMode, hasPosition, lat, lng]);
 
   // ─── Controls ──────────────────────────────────────────────────────────────
   const recenter = () => {
     setFollowTrainMode(true);
-    mapRef.current?.easeTo({
-      center: [journey.currentLocation?.lng ?? 77.22, journey.currentLocation?.lat ?? 28.64],
-      zoom: 9,
-      duration: 800,
-    });
+    if (hasPosition) mapRef.current?.easeTo({ center: [lng, lat], zoom: 9, duration: 800 });
   };
 
   return (
@@ -299,43 +213,26 @@ export default function MapView({ journey, className }: MapViewProps) {
 
       {/* Floating Controls */}
       <div className="absolute top-4 right-4 flex flex-col gap-2 z-10">
-        {[
-          { icon: ZoomIn, action: () => mapRef.current?.zoomIn(), title: 'Zoom In' },
-          { icon: ZoomOut, action: () => mapRef.current?.zoomOut(), title: 'Zoom Out' },
-          { icon: Target, action: recenter, title: 'Center on Train', isActive: followTrainMode },
-        ].map(({ icon: Icon, action, title, isActive }) => (
-          <button
-            key={title}
-            onClick={action}
-            title={title}
-            className={cn(
-              'glass-panel flex h-10 w-10 items-center justify-center rounded-xl shadow-md transition-all hover:scale-105',
-              isActive ? 'bg-rail-blue text-white shadow-glow border-rail-blue' : 'text-slate-700 dark:text-slate-200'
-            )}
-          >
-            <Icon className="h-4 w-4" />
-          </button>
-        ))}
+        <MapButton title="Zoom In" icon={ZoomIn} onClick={() => mapRef.current?.zoomIn()} />
+        <MapButton title="Zoom Out" icon={ZoomOut} onClick={() => mapRef.current?.zoomOut()} />
+        {hasPosition && <MapButton title="Center on Train" icon={Target} active={followTrainMode} onClick={recenter} />}
       </div>
 
       {/* Follow Mode Badge */}
       <div className="absolute bottom-4 left-4 z-10 flex items-center gap-2">
-        <button
+        {hasPosition && <button
           onClick={() => setFollowTrainMode(!followTrainMode)}
           className={cn(
             'glass-panel flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-md transition-all',
             followTrainMode ? 'text-rail-blue border-rail-blue/30' : 'text-slate-500'
           )}
         >
-          <span className={cn('h-2 w-2 rounded-full', followTrainMode ? 'bg-rail-blue animate-ping' : 'bg-slate-400')} />
+          <span className={cn('h-2 w-2 rounded-full', followTrainMode ? 'bg-rail-blue' : 'bg-slate-400')} />
           {followTrainMode ? 'Following Train' : 'Camera Free'}
-        </button>
+        </button>}
         <span className="glass-panel flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[10px] font-semibold shadow-md text-slate-600 dark:text-slate-300">
           <span className={cn('h-2 w-2 rounded-full', FRESHNESS_RING_COLORS[journey.dataFreshness], journey.dataFreshness === 'live' && 'animate-pulse')} />
-          {journey.dataFreshness === 'live' ? 'Live' :
-           journey.dataFreshness === 'recent' ? 'Recent' :
-           journey.dataFreshness === 'estimated' ? 'Estimated' :
-           journey.dataFreshness === 'stale' ? 'Stale' : 'Schedule'}
+          {FRESHNESS_LABEL[journey.dataFreshness]}
         </span>
       </div>
     </div>

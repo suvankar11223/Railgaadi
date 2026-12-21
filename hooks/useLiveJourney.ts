@@ -1,59 +1,36 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { LiveJourney } from '@/types/train';
-import { ApiResponse } from '@/types/api';
-import { useJourneyStore } from '@/store/journey';
+import { apiGet, ApiError } from '@/lib/client-api';
 import { cacheJourney, getCachedJourney } from '@/lib/offline-db';
+import { useJourneyStore } from '@/store/journey';
+import type { LiveJourney } from '@/types/train';
 
-async function fetchLiveJourney(trainId: string): Promise<LiveJourney> {
-  // Client-side timeout (10s total)
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
-
+async function fetchJourney(trainId: string): Promise<LiveJourney> {
   try {
-    const res = await fetch(`/api/train/${trainId}`, { signal: controller.signal });
-    clearTimeout(timeout);
-
-    // Check HTTP status first
-    if (!res.ok) {
-      const json: ApiResponse<LiveJourney> = await res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }));
-      throw new Error(json.error || `HTTP ${res.status}`);
+    const journey = await apiGet<LiveJourney>(`/api/train/${encodeURIComponent(trainId)}`);
+    if (!journey.isFallback) void cacheJourney(trainId, journey);
+    return journey;
+  } catch (err) {
+    // Offline or timed out: use the last live copy saved on this device.
+    if (!(err instanceof ApiError)) {
+      const saved = await getCachedJourney(trainId);
+      if (saved) return saved;
     }
-
-    const json: ApiResponse<LiveJourney> = await res.json();
-    if (json.success && json.data) {
-      // Cache successful response for offline use
-      cacheJourney(trainId, json.data).catch(() => {});
-      return json.data;
-    }
-
-    throw new Error(json.error || 'Failed to fetch');
-  } catch (err: any) {
-    clearTimeout(timeout);
-
-    // Network failure or timeout — try IndexedDB cache
-    if (err.name === 'AbortError' || err instanceof TypeError) {
-      const cached = await getCachedJourney(trainId);
-      if (cached) return cached;
-      throw new Error('Network timeout — showing offline data if available');
-    }
-
     throw err;
   }
 }
 
 export function useLiveJourney(trainId: string) {
   const autoRefresh = useJourneyStore((state) => state.autoRefresh);
-
   return useQuery({
-    queryKey: ['liveJourney', trainId],
-    queryFn: () => fetchLiveJourney(trainId),
+    queryKey: ['journey', trainId],
+    queryFn: () => fetchJourney(trainId),
     enabled: Boolean(trainId),
-    refetchInterval: autoRefresh ? 30 * 1000 : false,
-    refetchIntervalInBackground: false, // Pause polling when tab hidden
-    staleTime: 10 * 1000,
-    retry: 1,
-    refetchOnReconnect: true,
+    networkMode: 'always', // lets the saved copy load while offline
+    refetchInterval: autoRefresh ? 2 * 60_000 : false,
+    refetchOnWindowFocus: false,
+    staleTime: 30_000,
+    retry: (count, err) => !(err instanceof ApiError) && count < 1,
   });
 }
